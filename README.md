@@ -21,15 +21,14 @@ python -m kit check . --model-base-url "$PLE_MODEL_BASE_URL" --env-file ../local
 
 ## Run the E0 pilot
 
-Run the two checks-only tasks serially. Use a new output directory outside this repository for each repeat.
+After the offline checks, run the real Qwen pilot with a new run name. The launcher runs `kit check`, then the evaluator with a single trial at a time. It writes the evaluator results, a score and usage TSV, and the harness and kit revisions under `../ple/runs/<run-name>/`.
 
 ```bash
-python ../ple/eval/run.py . \
-  --model-base-url "$PLE_MODEL_BASE_URL" \
-  --env-file ../local.env \
-  --tasks-dir dataset/tasks \
-  --tasks data-center-site-model,data-hall-mep-routing \
-  --trials 1 --no-export --out ../ple/runs/e0-1
+bash scripts/run-e0.sh e0-initial small
+bash scripts/run-e0.sh e0-1 full
+bash scripts/run-e0.sh e0-2 full
 ```
 
-Keep a measured score for both tasks and require at least one score above zero before advancing. Check the per-task results for evaluator or harness failures. Repeat E0 with the same model settings and dataset before comparing ADK routing.
+Run the `full` suite after provisioning enough Docker memory for the 8 GB task containers and serve stack. It spans all four disciplines and uses automated checks. The separate `judged` suite covers `lv-cable-sizing` and `engineers-estimate-check` and requires a configured judge.
+
+Every selected task must have a measured score and finish without a harness error. At least one score must exceed zero. Compare the two full repeats under the same settings before introducing ADK. See the [E0 evidence checklist](docs/e0-baseline.md) and [ADK implementation plan](docs/adk-integration.md).
