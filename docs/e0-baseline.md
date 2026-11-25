@@ -2,6 +2,18 @@
 
 E0 uses the official local-model starter's agent loop and task bridge with the fixed Qwen endpoint. Keep its prompts, tools, and model settings fixed across both repeats. Run the real model's `kit check` before scoring. The synthetic smoke and MCP results establish the protocol path.
 
+## Latest run
+
+The `e0-qwen-site-1` diagnostic ran from commit `a1cafa4` with `Qwen/Qwen3.8-Flash-Next` and reasoning effort `xhigh`. The official kit passed build, model connectivity, WebSocket listen, smoke, and MCP checks with the real endpoint.
+
+| Task | Attempts | Measured score | Task token usage | Outcome |
+| --- | ---: | --- | --- | --- |
+| `data-center-site-model` | 3 | Unmeasured | Unavailable | Harbor's nftables sidecar failed before the agent phase. |
+
+The evaluator counts the unmeasured task as zero in its mean. The active Docker Desktop WSL kernel lacks `CONFIG_NFT_FIB_INET`, which Harbor needs for its task isolation rules. Resume on a Docker runtime with that kernel support. The MEP task image also needs PyPI connectivity for its pinned dependencies. [Harbor network policy compatibility](https://github.com/harbor-framework/harbor/blob/main/examples/tasks/network-policy-matrix/README.md)
+
+Local evidence is saved under `runs/e0-qwen-site-1/` in `results.json`, `e0-summary.tsv`, `e0-revisions.txt`, and `kit-check.json`. The pilot gate remains open until there are measured results.
+
 | Task | Discipline | Evidence to examine |
 | --- | --- | --- |
 | `data-center-site-model` | Civil | Site-model constraints and completeness of the saved IFC |
