@@ -20,5 +20,6 @@ install: >-
   uv sync --locked --no-dev --no-install-project --python 3.12 --project {src}
 serve: /opt/harness/venv/bin/python {src}/serve.py
 env:
+  REASONING_EFFORT: "xhigh"
   MAX_OUTPUT_TOKENS: "16000"
   COMPACT_AT_TOKENS: "90000"

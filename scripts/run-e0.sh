@@ -15,31 +15,43 @@ case "${2:-small}" in
   *) echo "Unknown E0 suite: $2" >&2; exit 2 ;;
 esac
 
-: "${PLE_MODEL_BASE_URL:?Set PLE_MODEL_BASE_URL to the Qwen base URL ending in /v1}"
-config=(--model-base-url "$PLE_MODEL_BASE_URL")
-if [[ -n "${PLE_ENV_FILE:-}" ]]; then
-  if [[ ! -f "$PLE_ENV_FILE" ]]; then
-    echo "Missing private env file: $PLE_ENV_FILE" >&2
-    exit 2
+env_file=${PLE_ENV_FILE:-.env}
+config=()
+if [[ -f "$env_file" ]]; then
+  config+=(--env-file "$env_file")
+  if [[ -z "${PLE_MODEL_BASE_URL:-}" ]]; then
+    PLE_MODEL_BASE_URL=$(.venv/bin/python -c 'from dotenv import dotenv_values; import sys; print(dotenv_values(sys.argv[1]).get("PLE_MODEL_BASE_URL") or "")' "$env_file")
   fi
-  config+=(--env-file "$PLE_ENV_FILE")
-elif [[ -z "${MODEL_API_KEY:-}" ]]; then
-  config+=(--env-file ../local.env)
+elif [[ -n "${PLE_ENV_FILE:-}" || -z "${MODEL_API_KEY:-}" ]]; then
+  echo "Missing private env file: $env_file" >&2
+  exit 2
 fi
+: "${PLE_MODEL_BASE_URL:?Set PLE_MODEL_BASE_URL to the Qwen base URL ending in /v1}"
+config+=(--model-base-url "$PLE_MODEL_BASE_URL")
 
 export PATH="$PWD/.venv/bin:$PATH"
 export PYTHONPATH="$(realpath ../ple)"
-out="$PYTHONPATH/runs/$run_name"
-if [[ -e "$out" ]]; then
-  echo "Choose a new E0 run name. Output already exists: $out" >&2
+export PYTHONDONTWRITEBYTECODE=1
+out="$PWD/runs/$run_name"
+entry="$PWD/runs/entries/$run_name"
+if [[ -e "$out" || -e "$entry" ]]; then
+  echo "Choose an unused E0 run name: $run_name" >&2
   exit 2
 fi
 
-harness_commit=$(git rev-parse HEAD)
+if ! git diff HEAD --quiet -- || [[ -n "$(git ls-files --others --exclude-standard)" ]]; then
+  echo "Commit the E0 entry before running it." >&2
+  exit 2
+fi
+
+# The kit requires output outside the submitted checkout.
+mkdir -p "$(dirname "$entry")"
+git clone --quiet --no-hardlinks -- "$PWD" "$entry"
+harness_commit=$(git -C "$entry" rev-parse HEAD)
 kit_commit=$(git -C "$PYTHONPATH" rev-parse HEAD)
-.venv/bin/python -m kit check . "${config[@]}"
+.venv/bin/python -m kit check "$entry" "${config[@]}"
 status=0
-.venv/bin/python ../ple/eval/run.py . "${config[@]}" \
+.venv/bin/python ../ple/eval/run.py "$entry" "${config[@]}" \
   --tasks-dir dataset/tasks --tasks "$tasks" --trials 1 --no-export --out "$out" || status=$?
 if [[ -f "$out/results.json" ]]; then
   printf 'harness_commit=%s\nkit_commit=%s\n' "$harness_commit" "$kit_commit" > "$out/e0-revisions.txt"
