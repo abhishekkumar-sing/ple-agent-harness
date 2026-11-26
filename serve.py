@@ -26,6 +26,8 @@ Optional environment variables: `MAX_OUTPUT_TOKENS` (default `32000`),
 for Claude, GLM, GPT-6 and DeepSeek-V4, `high` for other models).
 `THINKING_TOKEN_BUDGET` (unset by default) caps hidden reasoning per call on
 vLLM servers through their `thinking_token_budget` request field.
+`EXIT_CHECKS` (default `0`) is how many times an answer without a tool call
+gets a request to verify the deliverables on disk instead of ending the run.
 """
 
 from __future__ import annotations
@@ -64,6 +66,18 @@ COMPACT_AT_TOKENS = int(os.environ.get("COMPACT_AT_TOKENS", "150000"))
 # A reasoning model can spend a call's whole output limit on hidden reasoning
 # and return no text or tool call. vLLM ends reasoning at this many tokens.
 THINKING_TOKEN_BUDGET = int(os.environ.get("THINKING_TOKEN_BUDGET") or 0)
+# A model can answer without a tool call before its deliverables exist. Up to
+# EXIT_CHECKS times, such an answer gets EXIT_CHECK instead of ending the run;
+# it ends once the model has used a tool since the last check.
+EXIT_CHECKS = int(os.environ.get("EXIT_CHECKS") or 0)
+EXIT_CHECK = (
+    "Before finishing, use a tool to verify on disk that every deliverable the"
+    " task requires exists at its exact path, is non-empty and valid, and"
+    " matches your summary. If anything is missing, incomplete or unverified,"
+    " continue working with tools. Only if everything is already verified on"
+    " disk, reply without calling a tool and restate your complete final"
+    " summary: the exact path of each deliverable and the key verified results."
+)
 TOOL_RESULT_CHARS = 30_000
 # MCP tools are offered as functions up to this many characters of JSON in all
 DIRECT_MCP_CHARS = 40_000
@@ -830,6 +844,8 @@ class Agent:
     # whether calls go to the Responses API rather than Chat Completions
     self.responses = MODEL.lower().startswith(RESPONSES_MODELS)
     self.finish_margin = FINISH_MARGIN_SEC
+    # exit checks sent, and tools run since the last one
+    self.exit_checks, self.tools_since_check = 0, 0
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -895,6 +911,12 @@ class Agent:
               ),
           })
           continue
+        if visible(reply.text) and self.exit_check_due():
+          self.exit_checks += 1
+          self.tools_since_check = 0
+          nudges = 0
+          self.messages.append({"role": "user", "content": EXIT_CHECK})
+          continue
         if visible(reply.text) or nudges >= 2:
           return text or self.session.final_message
         nudges += 1  # only consecutive empty turns end the run
@@ -907,6 +929,7 @@ class Agent:
         })
         continue
       nudges, head = 0, ""
+      self.tools_since_check += len(reply.calls)
       for call, args in zip(reply.calls.values(), arguments):
         result = (
             await self.run_tool(call["name"], args)
@@ -926,6 +949,20 @@ class Agent:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
       if self.prompt_tokens > self.compact_at():
         await self.compact()
+
+  def exit_check_due(self) -> bool:
+    """Returns whether a final answer should get EXIT_CHECK instead of ending.
+
+    The first final answer always gets a check while checks remain. A later one
+    gets another only if the model used no tool since the last check. Near the
+    deadline the answer is accepted, leaving the time for the summary.
+    """
+    if self.exit_checks >= EXIT_CHECKS:
+      return False
+    if self.exit_checks and self.tools_since_check:
+      return False
+    left = self.session.time_left()
+    return left is None or left > 2 * self.finish_margin
 
   async def finish(self, why: str) -> str:
     """Prompts the model for a final summary without tools when time is up.

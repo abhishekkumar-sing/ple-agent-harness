@@ -16,6 +16,14 @@ python -m kit validate .
 
 In the ignored `.env`, set `PLE_MODEL_BASE_URL` to the vLLM base URL ending in `/v1` and set `MODEL_API_KEY` to the endpoint token. The launcher also accepts these values through the process environment.
 
+## E1 exit check
+
+E1 adds `EXIT_CHECKS` to the E0 starter. When the model answers without a tool call, the loop asks it to verify every deliverable on disk instead of ending the run, up to that many times. It accepts the answer once the model has used a tool since the last check, or near the deadline. Run the offline tests with:
+
+```bash
+PYTHONPATH=. MODEL_NAME=test .venv/bin/python -m unittest discover -s tests
+```
+
 ## Run the E0 pilot
 
 After the offline checks, run the real Qwen pilot with a new run name. The launcher prepares a checkout of the committed entry under ignored `runs/entries/`, runs `kit check`, then runs the evaluator with a single trial at a time. It writes the evaluator results, a score and usage TSV, and the harness and kit revisions under `runs/<run-name>/`. Use the sibling PLE kit and downloaded dataset as read-only inputs.
