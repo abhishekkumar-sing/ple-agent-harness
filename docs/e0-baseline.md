@@ -39,7 +39,7 @@ The `e0-qwen-site-3` run used commit `4951bbe` with `xhigh` effort, a thinking b
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `data-center-site-model` | 1.000 | 17 of 17 | 17,202,859 | 483,613 | 64 min 2 s |
 
-The verifier reported `FEASIBLE` with seven extracted buildings and passing schema and geometry layers. Its objective fields were 246.4 m of MV cable against a 145.6 m lower bound, 379.0 m of road, and a weighted total of 360.1; the task score is the constraint result. The agent wrote its first deliverable about 45 minutes in, after iterating on layout scripts under `work/`. Evidence is saved in `runs/e0-qwen-site-3/`. This one-task run passes the pilot gate, and the remaining E0 tasks and the second repeat are still to run.
+The verifier reported `FEASIBLE` with seven extracted buildings and passing schema and geometry layers. Its objective fields were 246.4 m of MV cable against a 145.6 m lower bound, 379.0 m of road, and a weighted total of 360.1; the task score is the constraint result. The agent made 171 model requests over 140 trajectory steps. It iterated on layout scripts under `work/` and had not written `model.ifc` 34 minutes in. It first validated a written model at step 75 and finished after rechecking it at step 139. Evidence is saved in `runs/e0-qwen-site-3/`. This one-task run passes the pilot gate, and the remaining E0 tasks and the second repeat are still to run.
 
 E0 therefore adds one opt-in starter change: `THINKING_TOKEN_BUDGET` sends vLLM's `thinking_token_budget` request field and is dropped if an endpoint refuses it. With the variable unset, the starter behaves as upstream. E0 uses `xhigh`, a budget of 8,000, and a 32,000-token output limit. Runs before this change are diagnostics and are not part of the E0 repeats.
 
