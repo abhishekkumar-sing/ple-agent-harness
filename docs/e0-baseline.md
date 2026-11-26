@@ -2,7 +2,19 @@
 
 E0 uses the official local-model starter's agent loop and task bridge with the fixed Qwen endpoint. Keep its prompts, tools, and model settings fixed across both repeats. Run the real model's `kit check` before scoring. The synthetic smoke and MCP results establish the protocol path.
 
-## Latest run
+## Measured one-task diagnostic
+
+The `e0-qwen-site-2` rerun used commit `91b0ae2`, kit revision `5cf736f`, and the same `Qwen/Qwen3.8-Flash-Next` settings as the first attempt. After upgrading to WSL 3.0.5 with kernel `6.18.58.1`, Harbor's firewall check passed. The real Qwen build, model, listen, smoke, and MCP checks also passed.
+
+| Task | Score | Input tokens | Output tokens | Agent runtime |
+| --- | ---: | ---: | ---: | ---: |
+| `data-center-site-model` | 0.000 | 54,061 | 48,340 | 5 min 5 s |
+
+The agent ended normally after eight tool requests. The capture contained no changed deliverable files. The verifier reported `EXTRACTION_FAILED` with `file:no_buildings`. The result is measured, and the pilot still needs a positive score and the remaining planned tasks.
+
+Local evidence is saved in `runs/e0-qwen-site-2/` as `results.json`, `e0-summary.tsv`, `e0-revisions.txt`, and `kit-check.json`.
+
+## Initial infrastructure failure
 
 The `e0-qwen-site-1` diagnostic ran from commit `a1cafa4` with `Qwen/Qwen3.8-Flash-Next` and reasoning effort `xhigh`. The official kit passed build, model connectivity, WebSocket listen, smoke, and MCP checks with the real endpoint.
 
@@ -10,7 +22,7 @@ The `e0-qwen-site-1` diagnostic ran from commit `a1cafa4` with `Qwen/Qwen3.8-Fla
 | --- | ---: | --- | --- | --- |
 | `data-center-site-model` | 3 | Unmeasured | Unavailable | Harbor's nftables sidecar failed before the agent phase. |
 
-The evaluator counts the unmeasured task as zero in its mean. The active Docker Desktop WSL kernel lacks `CONFIG_NFT_FIB_INET`, which Harbor needs for its task isolation rules. Resume on a Docker runtime with that kernel support. The MEP task image also needs PyPI connectivity for its pinned dependencies. [Harbor network policy compatibility](https://github.com/harbor-framework/harbor/blob/main/examples/tasks/network-policy-matrix/README.md)
+The evaluator counts the unmeasured task as zero in its mean. Docker Desktop's previous WSL kernel lacked `CONFIG_NFT_FIB_INET`, which Harbor needs for its task isolation rules. The WSL update resolved that issue. The MEP task image still needs PyPI connectivity for its pinned dependencies. [Harbor network policy compatibility](https://github.com/harbor-framework/harbor/blob/main/examples/tasks/network-policy-matrix/README.md)
 
 Local evidence is saved under `runs/e0-qwen-site-1/` in `results.json`, `e0-summary.tsv`, `e0-revisions.txt`, and `kit-check.json`. The pilot gate remains open until there are measured results.
 
