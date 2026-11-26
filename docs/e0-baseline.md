@@ -14,6 +14,25 @@ The agent ended normally after eight tool requests. The capture contained no cha
 
 Local evidence is saved in `runs/e0-qwen-site-2/` as `results.json`, `e0-summary.tsv`, `e0-revisions.txt`, and `kit-check.json`.
 
+### Cause of the zero score
+
+After reading `Task.md`, the model spent three consecutive calls entirely on hidden reasoning. The egress log shows three requests of about 1.5 MB of streamed output each, and each request body grew only by the starter's "Continue the task" nudge. The starter drops a turn with no visible text or tool call and ends the run after two nudges, so the agent stopped before writing `submission/model.ifc`.
+
+A replay of that context against the same endpoint reproduced the failure. The saved reasoning was not repetitive: the model tried to solve the full layout by mental arithmetic before calling any tool.
+
+| Settings | Finish | Output tokens | Tool call |
+| --- | --- | ---: | --- |
+| `xhigh`, 16,000 output | `length` | 16,000 | None |
+| `low` or `medium`, 32,000 output | `length` | 32,000 | None |
+| `low`, 16,000 output, stronger nudge | `length` | 16,000 | None |
+| `low`, `thinking_token_budget` 4,000 | `tool_calls` | 4,093 | `bash` |
+| `xhigh` or `medium`, `thinking_token_budget` 8,000 | `tool_calls` | about 8,100 | `bash` |
+| Thinking disabled | `tool_calls` | 89 | `bash` |
+
+The endpoint accepts only `xhigh`, `medium`, and `low` for `reasoning_effort`. It refuses the starter's non-Claude default `high` with a 400 that the starter's `drop_effort` pattern does not match. Keep `REASONING_EFFORT` set explicitly.
+
+E0 therefore adds one opt-in starter change: `THINKING_TOKEN_BUDGET` sends vLLM's `thinking_token_budget` request field and is dropped if an endpoint refuses it. With the variable unset, the starter behaves as upstream. E0 uses `xhigh`, a budget of 8,000, and a 32,000-token output limit. Runs before this change are diagnostics and are not part of the E0 repeats.
+
 ## Initial infrastructure failure
 
 The `e0-qwen-site-1` diagnostic ran from commit `a1cafa4` with `Qwen/Qwen3.8-Flash-Next` and reasoning effort `xhigh`. The official kit passed build, model connectivity, WebSocket listen, smoke, and MCP checks with the real endpoint.

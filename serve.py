@@ -24,6 +24,8 @@ OpenAI's GPT-6 models (`RESPONSES_MODELS`).
 Optional environment variables: `MAX_OUTPUT_TOKENS` (default `32000`),
 `COMPACT_AT_TOKENS` (default `150000`), and `REASONING_EFFORT` (default `max`
 for Claude, GLM, GPT-6 and DeepSeek-V4, `high` for other models).
+`THINKING_TOKEN_BUDGET` (unset by default) caps hidden reasoning per call on
+vLLM servers through their `thinking_token_budget` request field.
 """
 
 from __future__ import annotations
@@ -59,6 +61,9 @@ RESPONSES_ONLY = re.compile(
 # (marked()); other models cache on their own.
 CACHE_MARK = "claude" in MODEL.lower()
 COMPACT_AT_TOKENS = int(os.environ.get("COMPACT_AT_TOKENS", "150000"))
+# A reasoning model can spend a call's whole output limit on hidden reasoning
+# and return no text or tool call. vLLM ends reasoning at this many tokens.
+THINKING_TOKEN_BUDGET = int(os.environ.get("THINKING_TOKEN_BUDGET") or 0)
 TOOL_RESULT_CHARS = 30_000
 # MCP tools are offered as functions up to this many characters of JSON in all
 DIRECT_MCP_CHARS = 40_000
@@ -816,6 +821,12 @@ class Agent:
     self.token_limit = "max_completion_tokens"
     # empty once an endpoint refuses it
     self.effort = {"reasoning_effort": EFFORT}
+    # empty once an endpoint refuses it
+    self.extra_body = (
+        {"thinking_token_budget": THINKING_TOKEN_BUDGET}
+        if THINKING_TOKEN_BUDGET > 0
+        else {}
+    )
     # whether calls go to the Responses API rather than Chat Completions
     self.responses = MODEL.lower().startswith(RESPONSES_MODELS)
     self.finish_margin = FINISH_MARGIN_SEC
@@ -1148,8 +1159,23 @@ class Agent:
         self.use_responses(error)
         or self.use_max_tokens(error)
         or self.drop_effort(error)
+        or self.drop_thinking_budget(error)
         or self.shrink_output(error)
     )
+
+  def drop_thinking_budget(self, error: str) -> bool:
+    """Stops sending `thinking_token_budget` once an endpoint refuses it.
+
+    Args:
+      error: Error message string from a 400 `APIStatusError`.
+
+    Returns:
+      `True` if the budget was being sent and is now dropped.
+    """
+    if not self.extra_body or "thinking_token_budget" not in error:
+      return False
+    self.extra_body = {}
+    return True
 
   def use_responses(self, error: str) -> bool:
     """Switches to the Responses API if a Chat Completions 400 points there.
@@ -1351,6 +1377,7 @@ class Agent:
           stream_options={"include_usage": True},
           **self.effort,
           **{self.token_limit: self.max_output},
+          **({"extra_body": self.extra_body} if self.extra_body else {}),
       )
       async for chunk in stream:
         reply.usage = chunk.usage or reply.usage
