@@ -41,6 +41,19 @@ The `e0-qwen-site-3` run used commit `4951bbe` with `xhigh` effort, a thinking b
 
 The verifier reported `FEASIBLE` with seven extracted buildings and passing schema and geometry layers. Its objective fields were 246.4 m of MV cable against a 145.6 m lower bound, 379.0 m of road, and a weighted total of 360.1; the task score is the constraint result. The agent made 171 model requests over 140 trajectory steps. It iterated on layout scripts under `work/` and had not written `model.ifc` 34 minutes in. It first validated a written model at step 75 and finished after rechecking it at step 139. Evidence is saved in `runs/e0-qwen-site-3/`. This one-task run passes the pilot gate, and the remaining E0 tasks and the second repeat are still to run.
 
+### Repeat with the same settings
+
+The `e0-qwen-small-1` run used commit `00c519b` with the same model settings as `e0-qwen-site-3`.
+
+| Task | Score | Input tokens | Output tokens | Agent runtime | Outcome |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `data-center-site-model` | 0.000 | 1,937,112 | 139,146 | 19 min 31 s | Ended early with `EXTRACTION_FAILED` and `file:no_buildings` |
+| `data-hall-mep-routing` | Unmeasured | – | – | – | The task image did not build |
+
+At step 40, while it was still revising `work/design.py`, the model answered "No response requested." with no tool call. The starter treats any visible text without a tool call as the final answer, so the run ended before the agent wrote `submission/model.ifc`. No compaction occurred. Five replays of the same context, three with an 8,000-token thinking budget and two with 16,000, all returned a tool call, so the early stop is intermittent rather than reproducible. The same settings scored 1.000 and 0.000 on consecutive runs.
+
+The MEP image failed at `pip install` because pypi.org timed out from this network over IPv4 and IPv6, from the host as well as from Docker, while other sites responded.
+
 E0 therefore adds one opt-in starter change: `THINKING_TOKEN_BUDGET` sends vLLM's `thinking_token_budget` request field and is dropped if an endpoint refuses it. With the variable unset, the starter behaves as upstream. E0 uses `xhigh`, a budget of 8,000, and a 32,000-token output limit. Runs before this change are diagnostics and are not part of the E0 repeats.
 
 ## Initial infrastructure failure
