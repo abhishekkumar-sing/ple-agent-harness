@@ -27,12 +27,14 @@ def probe(env: dict[str, str], base_url: str, key: str, model: str) -> str | Non
     options["reasoning_effort"] = env["REASONING_EFFORT"]
   if int(env.get("THINKING_TOKEN_BUDGET") or 0):
     options["extra_body"] = {"thinking_token_budget": int(env["THINKING_TOKEN_BUDGET"])}
-  client = openai.OpenAI(base_url=base_url, api_key=key, timeout=180)
+  client = openai.OpenAI(base_url=base_url, api_key=key, timeout=180, max_retries=0)
   try:
     client.chat.completions.create(
         model=model, messages=[{"role": "user", "content": "Reply with OK."}], **options)
   except openai.BadRequestError as exc:
     return str(exc)[:300]
+  except openai.APIConnectionError as exc:  # includes timeouts
+    return f"model endpoint {base_url} unreachable ({type(exc).__name__})"
   return None
 
 
@@ -66,7 +68,7 @@ def main() -> int:
   failed = False
 
   error = probe(env, args.model_base_url, secrets.get("MODEL_API_KEY") or os.environ.get("MODEL_API_KEY", ""), model)
-  print(f"probe: {'refused: ' + error if error else 'ok'} "
+  print(f"probe: {'failed: ' + error if error else 'ok'} "
         f"({json.dumps({k: env.get(k) for k in ('REASONING_EFFORT', 'THINKING_TOKEN_BUDGET', 'MAX_OUTPUT_TOKENS')})})")
   failed |= error is not None
 
