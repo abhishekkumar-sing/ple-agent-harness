@@ -849,6 +849,8 @@ class Agent:
     # answers one; turns counts model replies for the log
     self.exit_checks, self.tools_since_check = 0, 0
     self.check_pending, self.turns = False, 0
+    # failed notes calls in a row, and the turn before which none is retried
+    self.notes_failures, self.notes_retry_turn = 0, 0
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -1786,6 +1788,8 @@ class Agent:
       cut -= 1
     if cut < 10:  # too few turns to be worth a notes call
       return bool(cuts)
+    if not force and self.turns < self.notes_retry_turn:
+      return bool(cuts)
     try:
       notes = await self.stream(
           self.messages[:cut] + [{"role": "user", "content": SUMMARY_PROMPT}],
@@ -1793,21 +1797,15 @@ class Agent:
           self.finish_margin,
       )
     except (openai.APIError, StreamCut, asyncio.TimeoutError) as exc:
-      await self.session.log(
-          f"context: notes failed ({str(exc)[:200] or 'out of time'})"
-      )
+      await self.notes_failed(f"notes failed ({str(exc)[:200] or 'out of time'})")
       return bool(cuts)
     await self.report(notes)
     if notes.finish is None:
-      await self.session.log(
-          "context: the notes were cut short, so the turns are kept"
-      )
+      await self.notes_failed("the notes were cut short, so the turns are kept")
       return bool(cuts)
     text = visible(notes.text)
     if not text:
-      await self.session.log(
-          "context: the notes came back empty, so the turns are kept"
-      )
+      await self.notes_failed("the notes came back empty, so the turns are kept")
       return bool(cuts)
     if notes.finish == "length":
       text += "\n[the notes were cut off at the output limit]"
@@ -1823,9 +1821,21 @@ class Agent:
         }]
         + self.messages[cut:]
     )
+    self.notes_failures = 0
     await self.session.log(f"context: replaced {cut - 2} messages with notes")
     self.prompt_tokens = self.estimate_prompt_tokens()
     return True
+
+  async def notes_failed(self, why: str) -> None:
+    """Logs a failed notes call and waits longer before the next one.
+
+    Each failed call re-sends the whole conversation, so retrying every turn
+    can cost more than the context it would save.
+    """
+    self.notes_failures += 1
+    wait = min(5 * 2 ** (self.notes_failures - 1), 40)
+    self.notes_retry_turn = self.turns + wait
+    await self.session.log(f"context: {why}; next notes call in {wait} turns")
 
   def cut_unread(self) -> bool:
     """Truncates unread tool results as a last resort when context is full.

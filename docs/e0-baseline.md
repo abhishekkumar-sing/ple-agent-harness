@@ -87,7 +87,7 @@ The task container has no IFC library, so the agent writes the STEP text itself.
 
 The run logged 106 context events: 52 cuts of old tool results, 1 successful compaction, and 53 compaction attempts that ended with "the notes came back empty". The starter compacts by asking the model for notes with tools refused. Qwen read "Write notes" as an instruction to save a file. Its reasoning ended with "Let me write a NOTES.md file", the refused tool call was removed, and the reply was empty. Each failed attempt re-sent the whole context, and the next turns stayed near the 90k threshold. That explains much of the 36.8M input tokens.
 
-Replays of the notes request on this run's context returned empty text in 4 of 4 tries with the upstream wording. With "Answer with notes, as the text of this reply (do not call a tool or write a file)" they returned 5,900 to 7,300 characters of notes in 3 of 3 tries. `SUMMARY_PROMPT` in `serve.py` now uses that wording. Every run before this change had broken compaction.
+Replays of the notes request on this run's context returned empty text in 4 of 4 tries with the upstream wording. With "Answer with notes, as the text of this reply (do not call a tool or write a file)" they returned 5,900 to 7,300 characters of notes in 3 of 3 tries. `SUMMARY_PROMPT` in `serve.py` now uses that wording. Every run before this change had broken compaction. A failed notes call now also delays the next one by 5 turns, doubling with each consecutive failure up to 40, unless the context is actually full.
 
 ## What two repeats can show
 
