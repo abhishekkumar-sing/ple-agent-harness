@@ -28,6 +28,7 @@ for Claude, GLM, GPT-6 and DeepSeek-V4, `high` for other models).
 vLLM servers through their `thinking_token_budget` request field.
 `EXIT_CHECKS` (default `0`) is how many times an answer without a tool call
 gets a request to verify the deliverables on disk instead of ending the run.
+`RECON` (unset by default) adds a workspace inventory and format rules (E1).
 """
 
 from __future__ import annotations
@@ -78,6 +79,33 @@ EXIT_CHECK = (
     " disk, reply without calling a tool and restate your complete final"
     " summary: the exact path of each deliverable and the key verified results."
 )
+# E1: with RECON set, one shell command inventories the workspace before the
+# first model call, and RECON_RULES join the system prompt.
+RECON = os.environ.get("RECON", "") not in ("", "0")
+RECON_COMMAND = r"""
+skip='-not -path */.git/* -not -path */__pycache__/* -not -path */.venv/* -not -path */node_modules/*'
+echo "## Example, template, schema and contract files"
+find . -type f $skip \( -iname '*example*' -o -iname '*template*' -o -iname '*sample*' -o -iname '*schema*' -o -iname '*contract*' -o -iname '*spec*' \) | head -50
+echo "## Revision markers in file names"
+find . -type f $skip | grep -i -E 'rev[ _.-]?[0-9a-z]\b|superseded|addend|_v[0-9]|draft|final|issued' | head -50
+echo "## Python modules"
+python3 - <<'PY' 2>/dev/null || echo "python3 not available"
+import importlib.util
+mods = "ifcopenshell ezdxf openpyxl xlsxwriter docx pptx reportlab fitz pdfplumber pypdf numpy scipy pandas shapely networkx pint sympy matplotlib trimesh".split()
+print("available:", " ".join(m for m in mods if importlib.util.find_spec(m)) or "none")
+print("missing:", " ".join(m for m in mods if not importlib.util.find_spec(m)) or "none")
+PY
+echo "## Command-line tools"
+for c in libreoffice soffice pdftotext pandoc gmsh freecadcmd IfcConvert; do command -v "$c" >/dev/null && printf '%s ' "$c"; done; echo
+# last, so that clipping a long list cuts only the list
+echo "## Files (bytes, path)"; find . -type f $skip -printf '%s\t%p\n' | sort -k2 | head -400
+"""
+RECON_RULES = """
+- Prefer an installed library for a file format (see the workspace inventory) over writing the format's raw \
+syntax by hand.
+- When the task gives an example, template, schema or contract for a deliverable, check your file against it with \
+a script: the same records, field counts, order and types. Where a library can parse the format, also open your \
+file with it."""
 TOOL_RESULT_CHARS = 30_000
 # MCP tools are offered as functions up to this many characters of JSON in all
 DIRECT_MCP_CHARS = 40_000
@@ -177,8 +205,10 @@ to run it.
 
 # "Write notes" alone led Qwen to call write_file; with tools refused, its reply came back empty.
 SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Answer with notes, as \
-the text of this reply (do not call a tool or write a file), that let you continue without them: what the task requires, what you found in the files, every file you created or changed (with \
-its path and state), the numbers and decisions so far, and what remains to do. Be specific."""
+the text of this reply (do not call a tool or write a file), that let you continue without them: what the task requires (each governing value with its unit and source file), what you found \
+in the files (and which documents you set aside as superseded), every file you created or changed (with its path and \
+state), each deliverable's path and whether it exists and has passed your checks, the numbers and decisions so far, \
+and what remains to do. Be specific."""
 
 
 def tool(
@@ -874,10 +904,12 @@ class Agent:
                 workdir=self.session.workdir,
                 mcp=mcp,
                 minutes=int(left / 60) if left else "unlimited",
-            ),
+            ) + (RECON_RULES if RECON else ""),
         },
         {"role": "user", "content": self.session.instruction},
     ]
+    if RECON:
+      await self.recon()
     # head: the text of an answer cut off at the output limit
     nudges, head = 0, ""
     while True:
@@ -964,6 +996,24 @@ class Agent:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
       if self.prompt_tokens > self.compact_at():
         await self.compact()
+
+  async def recon(self) -> None:
+    """Adds the workspace inventory from RECON_COMMAND to the task message."""
+    try:
+      result = await self.session.exec(RECON_COMMAND, timeout_sec=60)
+    except taskbridge.TaskError as exc:
+      await self.session.log(f"recon failed: {str(exc)[:200]}")
+      return
+    output = (result.get("output") or "").strip()
+    if not output:
+      await self.session.log(f"recon failed: exit={result.get('exit_code')}, no output")
+      return
+    # in the task message, which compaction keeps
+    self.messages[1]["content"] += (
+        "\n\nWorkspace inventory, collected by the harness before your first"
+        " turn:\n" + clip(output, 12_000)
+    )
+    await self.session.log(f"recon ok chars={len(output)}")
 
   def exit_check_due(self) -> bool:
     """Returns whether a final answer should get EXIT_CHECK instead of ending.

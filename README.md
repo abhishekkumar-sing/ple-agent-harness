@@ -24,6 +24,10 @@ E0.1 adds `EXIT_CHECKS` to the E0 starter. When the model answers without a tool
 PYTHONPATH=. MODEL_NAME=test .venv/bin/python -m unittest discover -s tests
 ```
 
+## E1 workspace inventory
+
+E1 adds `RECON` to E0.1. Before the first model call, one shell command in the task container lists example, template, schema and contract files, revision markers in file names, the importable format libraries, conversion tools, and the file tree. The output is appended to the task message, so compaction keeps it. Two system-prompt rules ask the model to prefer an installed library over hand-written file syntax, and to check each deliverable against the task's own example or contract with a script. The run log records `recon ok chars=N` or `recon failed`.
+
 ## Run the E0 pilot
 
 After the offline checks, run the real Qwen pilot with a new run name. The launcher first runs `scripts/preflight.py`, which sends one request with the entry's reasoning settings and stops on a 400, stops when Docker has less memory than a selected task needs, and warns when pypi.org is unreachable for a task image that installs packages. The launcher prepares a checkout of the committed entry under ignored `runs/entries/`, runs `kit check`, then runs the evaluator with a single trial at a time. It writes the evaluator results, a score and usage TSV, and the harness and kit revisions under `runs/<run-name>/`. Use the sibling PLE kit and downloaded dataset as read-only inputs.
