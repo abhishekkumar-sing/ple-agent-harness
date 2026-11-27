@@ -175,8 +175,9 @@ The task also offers its own tools, listed below by server. Call mcp_find to see
 to run it.
 {catalog}"""
 
-SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Write notes that let you \
-continue without them: what the task requires, what you found in the files, every file you created or changed (with \
+# "Write notes" alone led Qwen to call write_file; with tools refused, its reply came back empty.
+SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Answer with notes, as \
+the text of this reply (do not call a tool or write a file), that let you continue without them: what the task requires, what you found in the files, every file you created or changed (with \
 its path and state), the numbers and decisions so far, and what remains to do. Be specific."""
 
 

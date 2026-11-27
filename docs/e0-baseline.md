@@ -83,6 +83,12 @@ The task container has no IFC library, so the agent writes the STEP text itself.
 
 `e1-qwen-site-4` repeated the bug in another entity. Each `IfcBuildingStorey` had 11 attributes instead of 10, which left the `Elevation` slot empty, and the grader failed the semantic gate for both data halls. Two of the three completed E0.1 runs therefore failed on the same thing: hand-written STEP records whose attribute counts differ from the task's `docs/example.ifc`.
 
+### `e1-qwen-site-4`: compaction never worked
+
+The run logged 106 context events: 52 cuts of old tool results, 1 successful compaction, and 53 compaction attempts that ended with "the notes came back empty". The starter compacts by asking the model for notes with tools refused. Qwen read "Write notes" as an instruction to save a file. Its reasoning ended with "Let me write a NOTES.md file", the refused tool call was removed, and the reply was empty. Each failed attempt re-sent the whole context, and the next turns stayed near the 90k threshold. That explains much of the 36.8M input tokens.
+
+Replays of the notes request on this run's context returned empty text in 4 of 4 tries with the upstream wording. With "Answer with notes, as the text of this reply (do not call a tool or write a file)" they returned 5,900 to 7,300 characters of notes in 3 of 3 tries. `SUMMARY_PROMPT` in `serve.py` now uses that wording. Every run before this change had broken compaction.
+
 ## What two repeats can show
 
 One task scored 1.000 and 0.000 under identical settings, in both E0 and E0.1. Two repeats per task cannot separate an experiment's effect from that spread. Treat a two-repeat score delta as suggestive, and back it with counts of the failure itself:
