@@ -844,8 +844,10 @@ class Agent:
     # whether calls go to the Responses API rather than Chat Completions
     self.responses = MODEL.lower().startswith(RESPONSES_MODELS)
     self.finish_margin = FINISH_MARGIN_SEC
-    # exit checks sent, and tools run since the last one
+    # exit checks sent, tools run since the last one, and whether the next reply
+    # answers one; turns counts model replies for the log
     self.exit_checks, self.tools_since_check = 0, 0
+    self.check_pending, self.turns = False, 0
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -888,6 +890,11 @@ class Agent:
       # what it streamed is the answer if the summary call fails too
       except CutOff:
         return await self.finish("Time is almost up.")
+      self.turns += 1
+      if self.check_pending:
+        self.check_pending = False
+        outcome = "resumed_tools" if reply.calls else "answered_again"
+        await self.session.log(f"exit_check outcome={outcome} turn={self.turns}")
       arguments = [parse_arguments(call) for call in reply.calls.values()]
       if reply.text or reply.calls:
         # A turn with neither (its output went to hidden reasoning, or a content
@@ -913,8 +920,13 @@ class Agent:
           continue
         if visible(reply.text) and self.exit_check_due():
           self.exit_checks += 1
-          self.tools_since_check = 0
-          nudges = 0
+          self.tools_since_check, nudges, head = 0, 0, ""
+          self.check_pending = True
+          left = self.session.time_left()
+          await self.session.log(
+              f"exit_check sent={self.exit_checks} turn={self.turns}"
+              f" time_left={'-' if left is None else f'{left / 60:.1f}m'}"
+          )
           self.messages.append({"role": "user", "content": EXIT_CHECK})
           continue
         if visible(reply.text) or nudges >= 2:
