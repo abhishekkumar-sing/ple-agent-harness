@@ -52,6 +52,7 @@ All the runs below are diagnostics, listed in the order they ran. Evidence for e
 | `e1-qwen-site-1` | `1237552` | E0.1 | site | 0.000 | 28,082,817 | 948,853 | 109 min | IFC written but invalid: `no_body` for all 7 buildings |
 | `e1-qwen-site-2` | `1237552` | E0.1 | site | 1.000 | 17,044,578 | 365,696 | 39 min | Passed |
 | `e1-qwen-site-3` | `1237552` | E0.1 | site | – | – | – | – | Stopped when the Claude Code session ended |
+| `e1-qwen-site-4` | `e30b0ae` | E0.1 | site | 0.000 | 36,770,524 | 517,701 | 77 min | IFC written but invalid: `SEMANTICS_INVALID`, empty storey elevations. One exit check at turn 134; the model resumed tool use |
 
 ### `e0-qwen-site-1`: firewall sidecar
 
@@ -79,6 +80,8 @@ At step 40, while the model was still revising `work/design.py`, it answered "No
 ### `e1-qwen-site-1`: invalid hand-written IFC
 
 The task container has no IFC library, so the agent writes the STEP text itself. Each `IfcBuilding` it wrote had 11 attributes instead of IFC4's 12. That put the shape where the object placement belongs, and the grader found no body for any building. The agent's own parser had the same off-by-one, so its self-check passed. The task's `docs/example.ifc` shows the correct layout. The exit check worked as intended here: the agent wrote and checked the file before finishing. But it cannot catch a deliverable that is wrong.
+
+`e1-qwen-site-4` repeated the bug in another entity. Each `IfcBuildingStorey` had 11 attributes instead of 10, which left the `Elevation` slot empty, and the grader failed the semantic gate for both data halls. Two of the three completed E0.1 runs therefore failed on the same thing: hand-written STEP records whose attribute counts differ from the task's `docs/example.ifc`.
 
 ## What two repeats can show
 
