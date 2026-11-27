@@ -1,24 +1,67 @@
 # E0 baseline evidence
 
-E0 uses the official local-model starter's agent loop and task bridge with the fixed Qwen endpoint. Keep its prompts, tools, and model settings fixed across both repeats. Run the real model's `kit check` before scoring. The synthetic smoke and MCP results establish the protocol path.
+E0 is the control that later experiments are compared against. It is the official local-model starter at kit revision `5cf736f` with one opt-in change, `THINKING_TOKEN_BUDGET`, run on the local `Qwen/Qwen3.8-Flash-Next` endpoint. E0.1 adds a second opt-in change, `EXIT_CHECKS`. With both variables unset, the starter behaves as upstream.
 
-## Measured one-task diagnostic
+## Current status (2026-11-27)
 
-The `e0-qwen-site-2` rerun used commit `91b0ae2`, kit revision `5cf736f`, and the same `Qwen/Qwen3.8-Flash-Next` settings as the first attempt. After upgrading to WSL 3.0.5 with kernel `6.18.58.1`, Harbor's firewall check passed. The real Qwen build, model, listen, smoke, and MCP checks also passed.
+| Item | State |
+| --- | --- |
+| E0 repeats on the `full` suite | 0 of 2. Every run so far is a diagnostic. |
+| Pilot gate (`scripts/summarize-e0.py`) | `site` passes, as `e0-qwen-site-3`. `small` fails, as `e0-qwen-small-1`. `full` has not been attempted. |
+| Open blocker: PyPI | pypi.org times out from this network over IPv4 and IPv6, so the `data-hall-mep-routing` image cannot build. Retry on another network, then reuse the unchanged image from Docker's cache. Do not edit task Dockerfiles. |
+| Open blocker: memory | Docker has 7.4 GiB. `mv-conveyance-study` and `wind-diaphragm-shear` need 8 GB task containers. The planned fix is `memory=11GB` in `.wslconfig`. |
+| Open item: judge | `lv-cable-sizing` and `engineers-estimate-check` need a configured judge. |
 
-| Task | Score | Input tokens | Output tokens | Agent runtime |
-| --- | ---: | ---: | ---: | ---: |
-| `data-center-site-model` | 0.000 | 54,061 | 48,340 | 5 min 5 s |
+## Settings and scope
 
-The agent ended normally after eight tool requests. The capture contained no changed deliverable files. The verifier reported `EXTRACTION_FAILED` with `file:no_buildings`. The result is measured, and the pilot still needs a positive score and the remaining planned tasks.
+| Setting | E0 | E0.1 |
+| --- | --- | --- |
+| `REASONING_EFFORT` | `xhigh` | `xhigh` |
+| `THINKING_TOKEN_BUDGET` | 8,000 | 8,000 |
+| `MAX_OUTPUT_TOKENS` | 32,000 | 32,000 |
+| `EXIT_CHECKS` | 0 | 3 |
 
-Local evidence is saved in `runs/e0-qwen-site-2/` as `results.json`, `e0-summary.tsv`, `e0-revisions.txt`, and `kit-check.json`.
+**Why E0 has a thinking budget.** In `e0-qwen-site-2` the model spent whole calls on hidden reasoning and never acted. That diagnosis is recorded below. The budget is the smallest change that keeps the control runnable on this endpoint.
 
-### Cause of the zero score
+**Why E0.1 exists.** In `e0-qwen-small-1` the model answered without a tool call in the middle of the task, and the starter ended the run. The exit check targets that one failure mode.
 
-After reading `Task.md`, the model spent three consecutive calls entirely on hidden reasoning. The egress log shows three requests of about 1.5 MB of streamed output each, and each request body grew only by the starter's "Continue the task" nudge. The starter drops a turn with no visible text or tool call and ends the run after two nudges, so the agent stopped before writing `submission/model.ifc`.
+**Effort values.** The endpoint accepts only `xhigh`, `medium`, and `low` for `reasoning_effort`. It refuses the starter's non-Claude default, `high`, with a 400, and the kit counts a 400 as a harness failure. `scripts/run-e0.sh` therefore sends one probe request with the configured settings before `kit check`, and stops if the request is refused.
 
-A replay of that context against the same endpoint reproduced the failure. The saved reasoning was not repetitive: the model tried to solve the full layout by mental arithmetic before calling any tool.
+The `full` suite covers four disciplines, and every task in it is graded by automated checks. [PLE dev task manifest](https://github.com/google-research/ple/blob/5cf736f/eval/dev_set.yaml)
+
+| Task | Discipline | Evidence to examine |
+| --- | --- | --- |
+| `data-center-site-model` | Civil | Site-model constraints and the completeness of the saved IFC |
+| `data-hall-mep-routing` | Mechanical | Clearances, clashes, routing completeness, and saved geometry |
+| `mv-conveyance-study` | Electrical | Circuit coverage, quantities, and costs in the saved workbook |
+| `wind-diaphragm-shear` | Structural | Governing loads, units, combinations, and arithmetic |
+
+`lv-cable-sizing` is graded by checks plus a judge, and `engineers-estimate-check` by a rubric judge. They form an optional extension once judge access and cost are confirmed.
+
+## Diagnostic runs
+
+All the runs below are diagnostics, listed in the order they ran. Evidence for each is in `runs/<run>/`. The E0.1 runs keep their original directory names, `e1-qwen-site-*`.
+
+| Run | Commit | Setting | Task | Score | Input tokens | Output tokens | Runtime | Outcome |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| `e0-qwen-site-1` | `a1cafa4` | Upstream, `xhigh`, 16k output | site | Unmeasured | – | – | – | Harbor's firewall sidecar failed, 3 attempts |
+| `e0-qwen-site-2` | `91b0ae2` | Upstream, `xhigh`, 16k output | site | 0.000 | 54,061 | 48,340 | 5 min | Hidden reasoning used whole calls; no deliverable |
+| `e0-qwen-site-3` | `4951bbe` | E0 | site | 1.000 | 17,202,859 | 483,613 | 64 min | 17 of 17 constraints, `FEASIBLE` |
+| `e0-qwen-small-1` | `00c519b` | E0 | site | 0.000 | 1,937,112 | 139,146 | 20 min | Text answer with no tool call at step 40; no deliverable |
+| `e0-qwen-small-1` | `00c519b` | E0 | MEP | Unmeasured | – | – | – | Task image did not build: PyPI unreachable |
+| `e1-qwen-site-1` | `1237552` | E0.1 | site | 0.000 | 28,082,817 | 948,853 | 109 min | IFC written but invalid: `no_body` for all 7 buildings |
+| `e1-qwen-site-2` | `1237552` | E0.1 | site | 1.000 | 17,044,578 | 365,696 | 39 min | Passed |
+| `e1-qwen-site-3` | `1237552` | E0.1 | site | – | – | – | – | Stopped when the Claude Code session ended |
+
+### `e0-qwen-site-1`: firewall sidecar
+
+Docker Desktop's earlier WSL kernel lacked `CONFIG_NFT_FIB_INET`, which Harbor needs for its task isolation rules. Upgrading to WSL 3.0.5 with kernel `6.18.58.1` resolved it. [Harbor network policy compatibility](https://github.com/harbor-framework/harbor/blob/main/examples/tasks/network-policy-matrix/README.md)
+
+### `e0-qwen-site-2`: reasoning used whole calls
+
+After reading `Task.md`, the model spent three consecutive calls entirely on hidden reasoning. Each request body grew only by the starter's "Continue the task" nudge. The starter does not keep a turn that has no visible text and no tool call, and it ends the run after two nudges. So the run ended before the agent wrote `submission/model.ifc`.
+
+A replay of that context against the same endpoint reproduced the failure. The model was solving the whole layout by mental arithmetic, not looping.
 
 | Settings | Finish | Output tokens | Tool call |
 | --- | --- | ---: | --- |
@@ -29,59 +72,28 @@ A replay of that context against the same endpoint reproduced the failure. The s
 | `xhigh` or `medium`, `thinking_token_budget` 8,000 | `tool_calls` | about 8,100 | `bash` |
 | Thinking disabled | `tool_calls` | 89 | `bash` |
 
-The endpoint accepts only `xhigh`, `medium`, and `low` for `reasoning_effort`. It refuses the starter's non-Claude default `high` with a 400 that the starter's `drop_effort` pattern does not match. Keep `REASONING_EFFORT` set explicitly.
+### `e0-qwen-small-1`: text answer mid-task
 
-### First positive score
+At step 40, while the model was still revising `work/design.py`, it answered "No response requested." with no tool call. The starter treats any visible text without a tool call as the final answer, so the run ended before the deliverable existed. No compaction occurred. Five replays of the same context returned a tool call every time, so the stop is intermittent. The same E0 settings scored 1.000 in `e0-qwen-site-3` and 0.000 here.
 
-The `e0-qwen-site-3` run used commit `4951bbe` with `xhigh` effort, a thinking budget of 8,000 tokens, and a 32,000-token output limit. The real Qwen `kit check` passed every stage.
+### `e1-qwen-site-1`: invalid hand-written IFC
 
-| Task | Score | Constraints | Input tokens | Output tokens | Agent runtime |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `data-center-site-model` | 1.000 | 17 of 17 | 17,202,859 | 483,613 | 64 min 2 s |
+The task container has no IFC library, so the agent writes the STEP text itself. Each `IfcBuilding` it wrote had 11 attributes instead of IFC4's 12. That put the shape where the object placement belongs, and the grader found no body for any building. The agent's own parser had the same off-by-one, so its self-check passed. The task's `docs/example.ifc` shows the correct layout. The exit check worked as intended here: the agent wrote and checked the file before finishing. But it cannot catch a deliverable that is wrong.
 
-The verifier reported `FEASIBLE` with seven extracted buildings and passing schema and geometry layers. Its objective fields were 246.4 m of MV cable against a 145.6 m lower bound, 379.0 m of road, and a weighted total of 360.1; the task score is the constraint result. The agent made 171 model requests over 140 trajectory steps. It iterated on layout scripts under `work/` and had not written `model.ifc` 34 minutes in. It first validated a written model at step 75 and finished after rechecking it at step 139. Evidence is saved in `runs/e0-qwen-site-3/`. This one-task run passes the pilot gate, and the remaining E0 tasks and the second repeat are still to run.
+## What two repeats can show
 
-### Repeat with the same settings
+One task scored 1.000 and 0.000 under identical settings, in both E0 and E0.1. Two repeats per task cannot separate an experiment's effect from that spread. Treat a two-repeat score delta as suggestive, and back it with counts of the failure itself:
 
-The `e0-qwen-small-1` run used commit `00c519b` with the same model settings as `e0-qwen-site-3`.
+- **E0.1 log lines.** Count the `exit_check sent=` and `exit_check outcome=` lines that `serve.py` writes to `agent/ple-agent-harness.txt`.
+- **Final answers.** For each final answer, record whether the deliverable existed and the step it came at.
+- **Replays.** Replay a decision point where a run stopped, such as step 40 of `e0-qwen-small-1`, many times with and without the change, using `scripts/replay-turn.py`.
 
-| Task | Score | Input tokens | Output tokens | Agent runtime | Outcome |
-| --- | ---: | ---: | ---: | ---: | --- |
-| `data-center-site-model` | 0.000 | 1,937,112 | 139,146 | 19 min 31 s | Ended early with `EXTRACTION_FAILED` and `file:no_buildings` |
-| `data-hall-mep-routing` | Unmeasured | – | – | – | The task image did not build |
+## Recording results
 
-At step 40, while it was still revising `work/design.py`, the model answered "No response requested." with no tool call. The starter treats any visible text without a tool call as the final answer, so the run ended before the agent wrote `submission/model.ifc`. No compaction occurred. Five replays of the same context, three with an 8,000-token thinking budget and two with 16,000, all returned a tool call, so the early stop is intermittent rather than reproducible. The same settings scored 1.000 and 0.000 on consecutive runs.
+`scripts/run-e0.sh` runs `scripts/summarize-e0.py`. That script is the source of truth for the per-task TSV (score, status, tokens, runtime, trial) and for the pilot gate. Record by hand only what it does not capture:
 
-The MEP image failed at `pip install` because pypi.org timed out from this network over IPv4 and IPv6, from the host as well as from Docker, while other sites responded.
+- **Failure category**, chosen from one of these: `no_deliverable`, `early_stop`, `invalid_format`, `constraint_violation`, `infrastructure`, `unknown`. A run under `infrastructure` was not started by the agent, so keep it out of comparisons between experiments.
+- **Objective components.** Record `p`, `G`, and `O′` when the grader reports them. Leave them blank when it reports only a score. The definitions are in [kit scoring](https://github.com/google-research/ple/blob/5cf736f/docs/rules.md).
+- **Run events.** Record compaction events, context errors, and the deployed model and judge. For local inference, record tokens and runtime even though there is no charge.
 
-E0 therefore adds one opt-in starter change: `THINKING_TOKEN_BUDGET` sends vLLM's `thinking_token_budget` request field and is dropped if an endpoint refuses it. With the variable unset, the starter behaves as upstream. E0 uses `xhigh`, a budget of 8,000, and a 32,000-token output limit. Runs before this change are diagnostics and are not part of the E0 repeats.
-
-## Initial infrastructure failure
-
-The `e0-qwen-site-1` diagnostic ran from commit `a1cafa4` with `Qwen/Qwen3.8-Flash-Next` and reasoning effort `xhigh`. The official kit passed build, model connectivity, WebSocket listen, smoke, and MCP checks with the real endpoint.
-
-| Task | Attempts | Measured score | Task token usage | Outcome |
-| --- | ---: | --- | --- | --- |
-| `data-center-site-model` | 3 | Unmeasured | Unavailable | Harbor's nftables sidecar failed before the agent phase. |
-
-The evaluator counts the unmeasured task as zero in its mean. Docker Desktop's previous WSL kernel lacked `CONFIG_NFT_FIB_INET`, which Harbor needs for its task isolation rules. The WSL update resolved that issue. The MEP task image still needs PyPI connectivity for its pinned dependencies. [Harbor network policy compatibility](https://github.com/harbor-framework/harbor/blob/main/examples/tasks/network-policy-matrix/README.md)
-
-Local evidence is saved under `runs/e0-qwen-site-1/` in `results.json`, `e0-summary.tsv`, `e0-revisions.txt`, and `kit-check.json`. The pilot gate remains open until there are measured results.
-
-| Task | Discipline | Evidence to examine |
-| --- | --- | --- |
-| `data-center-site-model` | Civil | Site-model constraints and completeness of the saved IFC |
-| `data-hall-mep-routing` | Mechanical | Clearances, clashes, routing completeness, and saved geometry |
-| `mv-conveyance-study` | Electrical | Circuit coverage and quantities and costs in the saved workbook |
-| `wind-diaphragm-shear` | Structural | Governing loads, units, combinations, and arithmetic |
-
-These four tasks use automated checks. `lv-cable-sizing` uses checks plus a judge, and `engineers-estimate-check` uses a rubric judge. Run those as the optional judge-backed extension using the same E0 runtime, once judge access and cost are confirmed. [PLE dev task manifest](https://github.com/google-research/ple/blob/5cf736f/eval/dev_set.yaml)
-
-## Record observed results
-
-- Use official `results.json` for each task's normalized score, measured status, failure status, elapsed seconds, and input, cache, and output token counts when reported. Record the deployed model and actual judge configuration. A measured zero is a valid score. Treat a missing score or a recorded harness crash or timeout as a failed pilot task. At least one score must exceed zero.
-- On applicable design tasks, record `p` as the constraint fraction, `G` as satisfaction of every hard constraint, and `O` or `O′` as the grader's reported objective fields. For the paper's objective-graded items, `s = 0.4p + 0.6G O′`. When the grader exposes only an aggregate score, leave component fields blank. Use cost divided into its certified bound for cost-minimization tasks only when both values are reported. [PLE paper](https://arxiv.org/html/2610.30537v2) · [Kit scoring](https://github.com/google-research/ple/blob/5cf736f/docs/rules.md)
-- Review the official verifier output and local task logs after the run. Record observed causes such as superseded source selection, unit mismatch, arithmetic inconsistency, spatial clearance, and early termination with missing files. Record a separate operational failure when the issue is endpoint, container, protocol, or grader related. Where evidence is ambiguous, mark the cause unknown.
-- Check the serve log and trajectory for compaction events, context errors, and lost governing facts. Record provider cost when known and keep judge cost separate. For local inference record token usage and runtime even when there is no API charge. Preserve the run logs outside the submission repository.
-
-Use each repeat's TSV and evidence to build a table with task, score, optional `p/G/O′`, tokens, runtime, and failure category. Compare per-task deltas and score spread before attributing an improvement to E1. Keep `--no-export` enabled for experiments.
+Keep `--no-export` on for experiments, and keep run logs out of the submission repository.

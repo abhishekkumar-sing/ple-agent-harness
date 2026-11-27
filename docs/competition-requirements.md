@@ -42,6 +42,6 @@ Entries must pass the kit's automated checks before the Writeup is scored, and m
 
 ## Gaps in the current entry
 
-- The repository has no `harness.py`. The plan adds one at E1.
+- The repository has no `harness.py`. Add one before the Stage 2 commit.
 - Request shapes have not been tested on a sponsored model. A rejected parameter returns a 400 that counts against the score.
 - The dev runs so far use one model. The rubric needs at least two.

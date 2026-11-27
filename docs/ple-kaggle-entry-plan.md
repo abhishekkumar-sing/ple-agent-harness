@@ -2,6 +2,21 @@
 
 Build v1 with Python 3.12 and a Rust verifier. Python owns the WebSocket protocol, model calls, candidate lifecycle, and task-local file extraction. Rust owns deterministic engineering calculations, unit conversion, candidate verification, and objective evaluation. The first Rust milestone covers unit conversion, cross-file arithmetic, and constraint coverage. Milestone 1 is a scored end-to-end pilot on two to four automated-check tasks using the upstream starter. Add ADK after measuring that control, then test whether the Rust verifier improves the saved deliverables. Use offline fixtures first. Start billed runs only after confirming model and judge access and agreeing on a spending cap.
 
+## Decisions on 2026-11-27
+
+These decisions override conflicting text later in this plan.
+
+| Topic | Decision |
+| --- | --- |
+| Experiment names | E0 is the upstream starter plus `THINKING_TOKEN_BUDGET`. E0.1 adds `EXIT_CHECKS`. E1 is reconnaissance and the evidence ledger, built directly in `serve.py`. ADK is postponed. |
+| Stage 2 model | `google-cloud/gemini-4-neon`. Before Stage 2, run `kit check` and one or two smoke tasks on it to confirm that no request is refused with a 400. |
+| Dev models | Local `Qwen/Qwen3.8-Flash-Next` and GPT-OSS 20B (`:3104`) run the 29-task cross-model comparison and generate `artifacts/`. Kaggle staff confirmed this is allowed if the writeup names the models and the judge. |
+| Verifier | Python with `pint`, `numpy`, and `scipy`. The Rust verifier is dropped for now. |
+| Task images | Do not edit task Dockerfiles. Build the unchanged images when PyPI is reachable and reuse Docker's cache. |
+| Required files | The Stage 2 commit needs `harness.py` as well as `serve.py`. |
+
+Current E0 evidence and blockers are in [E0 baseline evidence](e0-baseline.md). Competition rules are in [competition requirements](competition-requirements.md).
+
 ## Implementation order and milestone gates
 
 | Step | Build | Gate or evidence to record |

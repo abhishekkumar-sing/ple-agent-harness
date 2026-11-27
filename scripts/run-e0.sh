@@ -49,6 +49,9 @@ mkdir -p "$(dirname "$entry")"
 git clone --quiet --no-hardlinks -- "$PWD" "$entry"
 harness_commit=$(git -C "$entry" rev-parse HEAD)
 kit_commit=$(git -C "$PYTHONPATH" rev-parse HEAD)
+preflight=(--tasks "$tasks" --tasks-dir dataset/tasks --model-base-url "$PLE_MODEL_BASE_URL")
+if [[ -f "$env_file" ]]; then preflight+=(--env-file "$env_file"); fi
+.venv/bin/python scripts/preflight.py "$entry" "${preflight[@]}"
 .venv/bin/python -m kit check "$entry" "${config[@]}"
 status=0
 .venv/bin/python ../ple/eval/run.py "$entry" "${config[@]}" \
