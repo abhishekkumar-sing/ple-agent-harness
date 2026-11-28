@@ -1,6 +1,6 @@
 # E0 baseline evidence
 
-E0 is the control that later experiments are compared against. It is the official local-model starter at kit revision `5cf736f` with one opt-in change, `THINKING_TOKEN_BUDGET`, run on the local `Qwen/Qwen3.8-Flash-Next` endpoint. E0.1 adds a second opt-in change, `EXIT_CHECKS`. With both variables unset, the starter behaves as upstream.
+E0 is the control that later experiments are compared against. Since 2026-11-28, runs use the same Qwen model through a second endpoint, `:3026`, which serves it as `qwen3.8-flash-next`. Earlier runs used `:3100`, which serves it as `Qwen/Qwen3.8-Flash-Next`; that server went down partway through `e1-recon-full-1b`. It is the official local-model starter at kit revision `5cf736f` with one opt-in change, `THINKING_TOKEN_BUDGET`, run on the local `Qwen/Qwen3.8-Flash-Next` endpoint. E0.1 adds a second opt-in change, `EXIT_CHECKS`. With both variables unset, the starter behaves as upstream.
 
 ## Current status (2026-11-27)
 

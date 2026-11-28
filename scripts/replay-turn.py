@@ -18,6 +18,7 @@ import time
 
 from dotenv import dotenv_values
 import openai
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -27,7 +28,8 @@ import serve  # noqa: E402
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("trajectory", type=Path)
-    parser.add_argument("--model", default="Qwen/Qwen3.8-Flash-Next")
+    entry_model = yaml.safe_load((ROOT / "submission.yaml").read_text())["model_api"].split("/", 1)[1]
+    parser.add_argument("--model", default=entry_model)
     parser.add_argument("--workdir", default="/app/files", help="Workdir shown in the system prompt")
     parser.add_argument("--effort", default="xhigh", help="reasoning_effort, or 'off' to disable thinking")
     parser.add_argument("--max-output", type=int, default=16000)

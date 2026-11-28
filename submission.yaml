@@ -13,7 +13,7 @@
 # limitations under the License.
 
 name: ple-agent-harness
-model_api: openai-compatible/Qwen/Qwen3.8-Flash-Next
+model_api: openai-compatible/qwen3.8-flash-next
 model_base_url: https://llm.example.org/v1
 install: >-
   UV_PROJECT_ENVIRONMENT=/opt/harness/venv
