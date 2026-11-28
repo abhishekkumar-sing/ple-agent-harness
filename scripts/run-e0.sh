@@ -53,6 +53,11 @@ mkdir -p "$(dirname "$entry")"
 git clone --quiet --no-hardlinks -- "$PWD" "$entry"
 harness_commit=$(git -C "$entry" rev-parse HEAD)
 kit_commit=$(git -C "$PYTHONPATH" rev-parse HEAD)
+# the profile (PLE_ENV_FILE, default .env) picks the model and its settings
+profile_args=()
+if [[ -f "$env_file" ]]; then profile_args=(--env-file "$env_file"); fi
+profile=$(.venv/bin/python scripts/apply-profile.py "$entry/submission.yaml" "${profile_args[@]}")
+echo "$profile"
 preflight=(--tasks "$tasks" --tasks-dir dataset/tasks --model-base-url "$PLE_MODEL_BASE_URL")
 if [[ -f "$env_file" ]]; then preflight+=(--env-file "$env_file"); fi
 .venv/bin/python scripts/preflight.py "$entry" "${preflight[@]}"
@@ -61,7 +66,7 @@ status=0
 .venv/bin/python ../ple/eval/run.py "$entry" "${config[@]}" \
   --tasks-dir dataset/tasks --tasks "$tasks" --trials 1 --no-export --out "$out" || status=$?
 if [[ -f "$out/results.json" ]]; then
-  printf 'harness_commit=%s\nkit_commit=%s\n' "$harness_commit" "$kit_commit" > "$out/e0-revisions.txt"
+  printf 'harness_commit=%s\nkit_commit=%s\n%s\n' "$harness_commit" "$kit_commit" "$profile" > "$out/e0-revisions.txt"
   .venv/bin/python scripts/summarize-e0.py "$out/results.json" --tasks "$tasks" | tee "$out/e0-summary.tsv" || {
     if [[ $status -eq 0 ]]; then status=1; fi
   }

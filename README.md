@@ -14,7 +14,7 @@ export PYTHONDONTWRITEBYTECODE=1
 python -m kit validate .
 ```
 
-In the ignored `.env`, set `PLE_MODEL_BASE_URL` to the vLLM base URL ending in `/v1` and set `MODEL_API_KEY` to the endpoint token. The launcher also accepts these values through the process environment.
+Each model has a git-ignored profile in `models/<name>.env` with `PLE_MODEL_BASE_URL` (ending in `/v1`), `MODEL_API_KEY`, and `PLE_MODEL_API`, the `model_api` for that run. A profile can also override the entry's env values with `PLE_SET_<NAME>=value`, where an empty value removes the setting. `models/example.env.example` shows the format. Pick a profile per run with `PLE_ENV_FILE=models/<name>.env`; `.env` is the default. The launcher applies the profile to the run's own copy of the entry and records it in `e0-revisions.txt`, so switching models needs no commit. The committed `submission.yaml` stays the default.
 
 ## E0.1 exit check
 
