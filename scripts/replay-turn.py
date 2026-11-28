@@ -33,12 +33,14 @@ def main() -> None:
     parser.add_argument("--max-output", type=int, default=16000)
     parser.add_argument("--thinking-budget", type=int, default=0)
     parser.add_argument("--nudge", help="Extra user message appended before the request")
+    parser.add_argument("--notes", action="store_true", help="Send the starter's compaction notes request")
+    parser.add_argument("--steps", type=int, help="Replay only the first N trajectory steps")
     parser.add_argument("--save-reasoning", type=Path, help="Write the streamed reasoning to this file")
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
     args = parser.parse_args()
 
     env = dotenv_values(args.env_file)
-    steps = json.loads(args.trajectory.read_text(encoding="utf-8"))["steps"]
+    steps = json.loads(args.trajectory.read_text(encoding="utf-8"))["steps"][: args.steps]
     messages = [
         {"role": "system", "content": serve.SYSTEM.format(workdir=args.workdir, mcp="", minutes=359)},
         {"role": "user", "content": steps[0]["message"]},
@@ -50,15 +52,17 @@ def main() -> None:
             "content": step.get("message") or None,
             "tool_calls": [
                 {"id": c["tool_call_id"], "type": "function",
-                 "function": {"name": c["function_name"], "arguments": json.dumps(c["arguments"])}}
+                 # trajectories record the starter's bash tool as exec
+                 "function": {"name": "bash" if c["function_name"] == "exec" else c["function_name"],
+                              "arguments": json.dumps(c["arguments"])}}
                 for c in calls
             ],
         })
         for result in (step.get("observation") or {}).get("results", []):
             messages.append({"role": "tool", "tool_call_id": result["source_call_id"],
                              "content": result["content"]})
-    if args.nudge:
-        messages.append({"role": "user", "content": args.nudge})
+    if args.nudge or args.notes:
+        messages.append({"role": "user", "content": serve.SUMMARY_PROMPT if args.notes else args.nudge})
 
     extra_body: dict = {}
     options: dict = {}
@@ -74,7 +78,8 @@ def main() -> None:
     client = openai.OpenAI(base_url=env["PLE_MODEL_BASE_URL"], api_key=env["MODEL_API_KEY"])
     started = time.time()
     stream = client.chat.completions.create(
-        model=args.model, messages=messages, tools=serve.TOOLS, tool_choice="auto",
+        model=args.model, messages=messages, tools=serve.TOOLS,
+        tool_choice="none" if args.notes else "auto",
         stream=True, stream_options={"include_usage": True},
         max_completion_tokens=args.max_output, **options,
     )
