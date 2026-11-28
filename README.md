@@ -28,6 +28,21 @@ PYTHONPATH=. MODEL_NAME=test .venv/bin/python -m unittest discover -s tests
 
 E1 adds `RECON` to E0.1. Before the first model call, one shell command in the task container lists example, template, schema and contract files, revision markers in file names, the importable format libraries, conversion tools, and the file tree. The output is appended to the task message, so compaction keeps it. Two system-prompt rules ask the model to prefer an installed library over hand-written file syntax, and to check each deliverable against the task's own example or contract with a script. The run log records `recon ok chars=N` or `recon failed`.
 
+## E2 verification
+
+E2 adds `VERIFY` to E1. When an exit check fires, the harness runs `task_scripts/probe.py` in the task container over deliverable-format files changed since the task started, recursing into `.zip`, and appends the report to the check. It reports IFC units, entities and SI extents; DXF `$INSUNITS` and extents; spreadsheet formulas without cached values, error cells and unprefixed modern functions; CSV rows and empty cells; and PDF and DOCX pages, paragraphs and tables. The probe uses the standard library, plus `ifcopenshell`, `ezdxf` or PyMuPDF when installed, and the agent cannot change it.
+
+System-prompt rules ask the agent for several things:
+
+- a checklist in `/tmp/checklist.md`;
+- a measurement against a known real quantity, with no rescaling of a check;
+- spacing counts derived from the clause's end conditions;
+- an explicit criterion for "governing";
+- live formulas with cached values;
+- a backup of a passing deliverable.
+
+A one-time warning arrives with 15 minutes left. Recon and the probe scan the project roots that exist: the workdir, `/filesystem`, `/app/files`, and `/app/output`. Both skip task tool servers, meaning any folder holding `mcp.json`. Recon lists files with `task_scripts/inventory.py`, which summarizes the largest folders only when the list exceeds its budget.
+
 ## Run the E0 pilot
 
 After the offline checks, run the real Qwen pilot with a new run name. The launcher first runs `scripts/preflight.py`, which sends one request with the entry's reasoning settings and stops on a 400, stops when Docker has less memory than a selected task needs, and warns when pypi.org is unreachable for a task image that installs packages. The launcher prepares a checkout of the committed entry under ignored `runs/entries/`, runs `kit check`, then runs the evaluator with a single trial at a time. It writes the evaluator results, a score and usage TSV, and the harness and kit revisions under `runs/<run-name>/`. Use the sibling PLE kit and downloaded dataset as read-only inputs.

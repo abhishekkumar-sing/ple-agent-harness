@@ -23,8 +23,11 @@ import yaml
 def probe(env: dict[str, str], base_url: str, key: str, model: str) -> str | None:
   """Sends one small request with the entry's settings; returns an error or None."""
   options: dict = {"max_completion_tokens": int(env.get("MAX_OUTPUT_TOKENS", "32000"))}
-  if env.get("REASONING_EFFORT"):
-    options["reasoning_effort"] = env["REASONING_EFFORT"]
+  # send the effort serve.py would send, including its default when unset
+  os.environ.update(MODEL_NAME=model, REASONING_EFFORT=env.get("REASONING_EFFORT", ""))
+  sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+  import serve  # pylint: disable=import-outside-toplevel
+  options["reasoning_effort"] = serve.EFFORT
   if int(env.get("THINKING_TOKEN_BUDGET") or 0):
     options["extra_body"] = {"thinking_token_budget": int(env["THINKING_TOKEN_BUDGET"])}
   client = openai.OpenAI(base_url=base_url, api_key=key, timeout=180, max_retries=0)

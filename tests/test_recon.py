@@ -88,16 +88,34 @@ class ReconTest(unittest.TestCase):
   def test_long_file_list_is_what_gets_clipped(self):
     # the summary sections print before the file list
     order = [serve.RECON_COMMAND.index(h) for h in (
-        "## Example", "## Revision", "## Python modules", "## Command-line", "## Files")]
+        "## Python modules", "## Command-line", "## Example", "## Revision", "## Files")]
     self.assertEqual(order, sorted(order))
-    head = ("## Example, template, schema and contract files\n./docs/example.ifc\n"
-            "## Revision markers in file names\n./S-101_rev3.pdf\n"
-            "## Python modules\navailable: openpyxl\n## Command-line tools\n\n")
+    head = ("## Python modules\navailable: openpyxl\n## Command-line tools\n\n"
+            "## Example, template, schema and contract files\n./docs/example.ifc\n"
+            "## Revision markers in file names\n./S-101_rev3.pdf\n")
     files = "## Files (bytes, path)\n" + "".join(
         f"1000\t./project/drawings/{'x' * 120}/{n:03d}.pdf\n" for n in range(150))
     kept = serve.clip(head + files, 12_000)
     for text in ("./docs/example.ifc", "./S-101_rev3.pdf", "available: openpyxl"):
       self.assertIn(text, kept)
+
+
+  def test_inventory_scans_project_roots_but_not_tool_servers(self):
+    import os, subprocess, sys, tempfile
+    script = os.path.join(os.path.dirname(__file__), "..", "task_scripts", "inventory.py")
+    with tempfile.TemporaryDirectory() as d:
+      for path in ("app/tools/mcp.json", "app/tools/mcp_servers/srv.py", "app/output/.keep",
+                   "filesystem/project/drawings/S-101_rev3.pdf", "filesystem/project/spec_template.xlsx"):
+        os.makedirs(os.path.dirname(os.path.join(d, path)), exist_ok=True)
+        open(os.path.join(d, path), "w").close()
+      out = subprocess.run([sys.executable, script, "9000", f"{d}/app", f"{d}/filesystem",
+                            f"{d}/app/output", f"{d}/missing"], capture_output=True, text=True,
+                           check=True).stdout
+    self.assertIn("S-101_rev3.pdf", out.split("## Revision")[1])
+    self.assertIn("spec_template.xlsx", out.split("## Example")[1])
+    self.assertNotIn("srv.py", out)
+    self.assertNotIn("mcp.json", out)
+    self.assertEqual(out.count("app/output/.keep"), 1)  # nested root listed once
 
 
 if __name__ == "__main__":

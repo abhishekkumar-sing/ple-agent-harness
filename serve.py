@@ -29,6 +29,8 @@ vLLM servers through their `thinking_token_budget` request field.
 `EXIT_CHECKS` (default `0`) is how many times an answer without a tool call
 gets a request to verify the deliverables on disk instead of ending the run.
 `RECON` (unset by default) adds a workspace inventory and format rules (E1).
+`VERIFY` (unset by default) adds checking rules, a read-only probe of the saved
+deliverables in each exit check, and a 15-minute wrap-up warning (E2).
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from pathlib import Path
 import posixpath
 import re
 import sys
@@ -82,12 +85,9 @@ EXIT_CHECK = (
 # E1: with RECON set, one shell command inventories the workspace before the
 # first model call, and RECON_RULES join the system prompt.
 RECON = os.environ.get("RECON", "") not in ("", "0")
+# the project roots tasks use; recon and the probe scan the ones that exist
+TASK_ROOTS = ". /filesystem /app/files /app/output"
 RECON_COMMAND = r"""
-skip='-not -path */.git/* -not -path */__pycache__/* -not -path */.venv/* -not -path */node_modules/*'
-echo "## Example, template, schema and contract files"
-find . -type f $skip \( -iname '*example*' -o -iname '*template*' -o -iname '*sample*' -o -iname '*schema*' -o -iname '*contract*' -o -iname '*spec*' \) | head -50
-echo "## Revision markers in file names"
-find . -type f $skip | grep -i -E 'rev[ _.-]?[0-9a-z]\b|superseded|addend|_v[0-9]|draft|final|issued' | head -50
 echo "## Python modules"
 python3 - <<'PY' 2>/dev/null || echo "python3 not available"
 import importlib.util
@@ -96,9 +96,11 @@ print("available:", " ".join(m for m in mods if importlib.util.find_spec(m)) or 
 print("missing:", " ".join(m for m in mods if not importlib.util.find_spec(m)) or "none")
 PY
 echo "## Command-line tools"
-for c in libreoffice soffice pdftotext pandoc gmsh freecadcmd IfcConvert; do command -v "$c" >/dev/null && printf '%s ' "$c"; done; echo
-# last, so that clipping a long list cuts only the list
-echo "## Files (bytes, path)"; find . -type f $skip -printf '%s\t%p\n' | sort -k2 | head -400
+for c in libreoffice soffice ssconvert pdftotext pandoc gmsh freecadcmd IfcConvert; do command -v "$c" >/dev/null && printf '%s ' "$c"; done; echo
+# examples, revisions, then the file list last, so clipping cuts only the list
+python3 - 9000 """ + TASK_ROOTS + """ <<'INVENTORY'
+""" + (Path(__file__).parent / "task_scripts" / "inventory.py").read_text() + """
+INVENTORY
 """
 RECON_RULES = """
 - Prefer an installed library for a file format (see the workspace inventory) over writing the format's raw \
@@ -106,6 +108,37 @@ syntax by hand.
 - When the task gives an example, template, schema or contract for a deliverable, check your file against it with \
 a script: the same records, field counts, order and types. Where a library can parse the format, also open your \
 file with it."""
+# E2: with VERIFY set, VERIFY_RULES join the system prompt, every exit check
+# carries the read-only probe's report on the saved deliverables, and the
+# loop warns WRAP_UP_SEC before the deadline.
+VERIFY = os.environ.get("VERIFY", "") not in ("", "0")
+PROBE_SCRIPT = (Path(__file__).parent / "task_scripts" / "probe.py").read_text()
+VERIFY_RULES = """
+- Keep a checklist in /tmp/checklist.md from early on, outside the deliverable folders: every requirement (document \
+and clause) crossed with each scenario or entity it applies to, every required table row or register id, and every \
+input fact you rely on (value, unit, source file and clause). Mark an item verified only after checking it in the \
+saved files, and finish only when every item is verified.
+- Measure each saved deliverable with an independent reader and compare it with a known real quantity from the \
+inputs, such as a room, site or span dimension, a total load or a count. A mismatch by a round factor (10, 12, 25.4, \
+1000) is a bug in the deliverable: never change a check's units, scale or tolerance to make it agree, and never \
+report intended values instead of measured ones.
+- For a count set by spacing, quote the clause's end and edge conditions and minimum count, compute the count for \
+those conditions, and check in code that the resulting on-centre spacing is within the limit.
+- Where a document asks for the governing case, establish from that document and the element it designs whether \
+governing means an intensity (per length or area, pressure, percent) or a total demand (reaction, force, moment, \
+current), record the criterion and its clause, and do not invent tie-break rules.
+- In spreadsheets keep formulas live and also store their computed values: recalculate with LibreOffice or \
+ssconvert if installed, else write each formula with its value (xlsxwriter's write_formula value), else add the \
+cached value to each formula cell. Use classic functions (SUM, SUMPRODUCT, INDEX/MATCH, IF, MIN, MAX, ROUNDUP), \
+not XLOOKUP, LET or FILTER.
+- Once a deliverable passes your checks, keep a copy before editing it further, and restore the copy if a later \
+edit breaks it."""
+VERIFY_NOTES = " Include the path and state of your checklist."
+WRAP_UP_SEC = 900
+WRAP_UP = (
+    "About 15 minutes are left. Stop exploring: make sure the best version of every deliverable is saved at its"
+    " exact path, opens, and passes your checks, restoring your backup if a later edit broke it."
+)
 TOOL_RESULT_CHARS = 30_000
 # MCP tools are offered as functions up to this many characters of JSON in all
 DIRECT_MCP_CHARS = 40_000
@@ -881,6 +914,8 @@ class Agent:
     self.check_pending, self.turns = False, 0
     # failed notes calls in a row, and the turn before which none is retried
     self.notes_failures, self.notes_retry_turn = 0, 0
+    # E2: the container's clock at the start, and whether WRAP_UP was sent
+    self.start_epoch, self.wrapped_up = 0, False
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -904,10 +939,12 @@ class Agent:
                 workdir=self.session.workdir,
                 mcp=mcp,
                 minutes=int(left / 60) if left else "unlimited",
-            ) + (RECON_RULES if RECON else ""),
+            ) + (RECON_RULES if RECON else "") + (VERIFY_RULES if VERIFY else ""),
         },
         {"role": "user", "content": self.session.instruction},
     ]
+    if VERIFY:
+      self.start_epoch = await self.container_time()
     if RECON:
       await self.recon()
     # head: the text of an answer cut off at the output limit
@@ -962,9 +999,14 @@ class Agent:
               f"exit_check sent={self.exit_checks} turn={self.turns}"
               f" time_left={'-' if left is None else f'{left / 60:.1f}m'}"
           )
-          self.messages.append({"role": "user", "content": EXIT_CHECK})
+          self.messages.append({
+              "role": "user",
+              "content": EXIT_CHECK + (await self.probe() if VERIFY else ""),
+          })
           continue
         if visible(reply.text) or nudges >= 2:
+          if self.exit_checks and visible(reply.text):
+            await self.session.log(f"exit_check outcome=accepted_final turn={self.turns}")
           return text or self.session.final_message
         nudges += 1  # only consecutive empty turns end the run
         self.messages.append({
@@ -994,8 +1036,39 @@ class Agent:
       left = self.session.time_left()
       if left is not None:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
+        if VERIFY and left < WRAP_UP_SEC and not self.wrapped_up:
+          self.wrapped_up = True
+          self.messages[-1]["content"] += "\n" + WRAP_UP
+          await self.session.log("wrap_up sent")
       if self.prompt_tokens > self.compact_at():
         await self.compact()
+
+  async def container_time(self) -> int:
+    """Returns the task container's clock in epoch seconds, or 0 if unknown."""
+    try:
+      result = await self.session.exec("date +%s", timeout_sec=30)
+      return int((result.get("output") or "0").strip() or 0)
+    except (taskbridge.TaskError, ValueError):
+      return 0
+
+  async def probe(self) -> str:
+    """Returns the read-only probe's report on deliverables saved since the start."""
+    if not self.start_epoch:  # unknown start: every input file would count as changed
+      return ""
+    command = f"python3 - {self.start_epoch} {TASK_ROOTS} <<'PROBE'\n{PROBE_SCRIPT}\nPROBE"
+    try:
+      result = await self.session.exec(command, timeout_sec=180)
+    except taskbridge.TaskError as exc:
+      await self.session.log(f"probe failed: {str(exc)[:200]}")
+      return ""
+    output = (result.get("output") or "").strip()
+    await self.session.log(f"probe chars={len(output)}")
+    if not output:
+      return ""
+    return (
+        "\n\nThe harness measured the saved files (read-only; you cannot change"
+        " how these are computed):\n" + clip(output, 8_000)
+    )
 
   async def recon(self) -> None:
     """Adds the workspace inventory from RECON_COMMAND to the task message."""
@@ -1011,7 +1084,7 @@ class Agent:
     # in the task message, which compaction keeps
     self.messages[1]["content"] += (
         "\n\nWorkspace inventory, collected by the harness before your first"
-        " turn:\n" + clip(output, 12_000)
+        " turn:\n" + clip(output, 16_000)
     )
     await self.session.log(f"recon ok chars={len(output)}")
 
@@ -1842,7 +1915,8 @@ class Agent:
       return bool(cuts)
     try:
       notes = await self.stream(
-          self.messages[:cut] + [{"role": "user", "content": SUMMARY_PROMPT}],
+          self.messages[:cut]
+          + [{"role": "user", "content": SUMMARY_PROMPT + (VERIFY_NOTES if VERIFY else "")}],
           "none",
           self.finish_margin,
       )
@@ -1855,7 +1929,11 @@ class Agent:
       return bool(cuts)
     text = visible(notes.text)
     if not text:
-      await self.notes_failed("the notes came back empty, so the turns are kept")
+      out = getattr(notes.usage, "completion_tokens", None)
+      await self.notes_failed(
+          f"the notes came back empty (finish={notes.finish}, {out} output"
+          f" tokens, {len(notes.reasoning)} reasoning chars), so the turns are kept"
+      )
       return bool(cuts)
     if notes.finish == "length":
       text += "\n[the notes were cut off at the output limit]"

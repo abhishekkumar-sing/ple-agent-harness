@@ -127,7 +127,8 @@ class ExitCheckTest(unittest.TestCase):
     self.assertEqual(answer, "Summary A summary B.")
     self.assertEqual(
         [line.split(" turn=")[0] for line in logs],
-        ["exit_check sent=1", "exit_check outcome=resumed_tools"],
+        ["exit_check sent=1", "exit_check outcome=resumed_tools",
+         "exit_check outcome=accepted_final"],
     )
 
 
