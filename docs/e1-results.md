@@ -11,7 +11,7 @@ E1 is E0.1 plus `RECON` (a workspace inventory and format rules), the compaction
 | Electrical | `mv-conveyance-study` | 0.188 | 33,336,186 | 688,814 | 205 min | Unfiled register rows and formulas with no cached values |
 | Structural | `wind-diaphragm-shear` | 0.311 | 58,810,482 | 909,525 | 297 min | Two hard rules failed in every wind scenario |
 
-The unweighted mean is 0.375. This is one run per task, so it shows failure modes, not a stable score.
+The unweighted mean is 0.375. Weighted by the hidden test set mix of 23 mechanical, 18 electrical, 9 civil, and 6 structural tasks, it is (23 × 0.000 + 18 × 0.188 + 9 × 1.000 + 6 × 0.311) / 56 = 0.254. No non-civil task passed its hard gate (0 of 3). This is one run per task, so it shows failure modes, not a stable score.
 
 ## Harness behaviour
 
