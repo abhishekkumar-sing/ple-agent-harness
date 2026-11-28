@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 run_name=${1:-}
 if [[ ! "$run_name" =~ ^[a-z0-9][a-z0-9-]*$ || $# -gt 2 ]]; then
-  echo "Usage: bash scripts/run-e0.sh RUN_NAME [site|small|full|judged]" >&2
+  echo "Usage: bash scripts/run-e0.sh RUN_NAME [site|small|full|judged|task,task,...]" >&2
   exit 2
 fi
 case "${2:-small}" in
@@ -12,7 +12,11 @@ case "${2:-small}" in
   small) tasks=data-center-site-model,data-hall-mep-routing ;;
   full) tasks=data-center-site-model,data-hall-mep-routing,mv-conveyance-study,wind-diaphragm-shear ;;
   judged) tasks=lv-cable-sizing,engineers-estimate-check ;;
-  *) echo "Unknown E0 suite: $2" >&2; exit 2 ;;
+  *)
+    tasks=$2  # or a comma-separated list of task ids
+    for t in ${tasks//,/ }; do
+      [[ -f "dataset/tasks/$t/task.toml" ]] || { echo "Unknown E0 suite or task: $t" >&2; exit 2; }
+    done ;;
 esac
 
 env_file=${PLE_ENV_FILE:-.env}
