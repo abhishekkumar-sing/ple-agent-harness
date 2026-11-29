@@ -77,7 +77,9 @@ def main() -> int:
   model = submission["model_api"].split("/", 1)[1]
   failed = False
 
-  error = probe(env, args.model_base_url, secrets.get("MODEL_API_KEY") or os.environ.get("MODEL_API_KEY", ""), model)
+  # a google-cloud model is reached through the kit's model proxy and its key
+  key_var = "MODEL_PROXY_KEY" if submission["model_api"].startswith("google-cloud/") else "MODEL_API_KEY"
+  error = probe(env, args.model_base_url, secrets.get(key_var) or os.environ.get(key_var, ""), model)
   print(f"probe: {'failed: ' + error if error else 'ok'} "
         f"({json.dumps({k: env.get(k) for k in ('REASONING_EFFORT', 'THINKING_TOKEN_BUDGET', 'MAX_OUTPUT_TOKENS')})})")
   failed |= error is not None

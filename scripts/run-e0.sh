@@ -21,17 +21,29 @@ esac
 
 env_file=${PLE_ENV_FILE:-.env}
 config=()
+from_env() {  # a value from the process environment, else the profile
+  local v="${!1:-}"
+  if [[ -z "$v" && -f "$env_file" ]]; then
+    v=$(.venv/bin/python -c 'from dotenv import dotenv_values; import sys; print(dotenv_values(sys.argv[1]).get(sys.argv[2]) or "")' "$env_file" "$1")
+  fi
+  printf '%s' "$v"
+}
 if [[ -f "$env_file" ]]; then
   config+=(--env-file "$env_file")
-  if [[ -z "${PLE_MODEL_BASE_URL:-}" ]]; then
-    PLE_MODEL_BASE_URL=$(.venv/bin/python -c 'from dotenv import dotenv_values; import sys; print(dotenv_values(sys.argv[1]).get("PLE_MODEL_BASE_URL") or "")' "$env_file")
-  fi
 elif [[ -n "${PLE_ENV_FILE:-}" || -z "${MODEL_API_KEY:-}" ]]; then
   echo "Missing private env file: $env_file" >&2
   exit 2
 fi
-: "${PLE_MODEL_BASE_URL:?Set PLE_MODEL_BASE_URL to the Qwen base URL ending in /v1}"
-config+=(--model-base-url "$PLE_MODEL_BASE_URL")
+if [[ "$(from_env PLE_MODEL_API)" == google-cloud/* ]]; then
+  # the kit reaches google-cloud models through MODEL_PROXY_URL from the env file
+  proxy=$(from_env MODEL_PROXY_URL)
+  : "${proxy:?Set MODEL_PROXY_URL in the profile for a google-cloud model}"
+  PLE_MODEL_BASE_URL="${proxy%/}"; [[ "$PLE_MODEL_BASE_URL" == */v1 ]] || PLE_MODEL_BASE_URL+="/v1"
+else
+  PLE_MODEL_BASE_URL=$(from_env PLE_MODEL_BASE_URL)
+  : "${PLE_MODEL_BASE_URL:?Set PLE_MODEL_BASE_URL to the model server URL ending in /v1}"
+  config+=(--model-base-url "$PLE_MODEL_BASE_URL")
+fi
 
 export PATH="$PWD/.venv/bin:$PATH"
 export PYTHONPATH="$(realpath ../ple)"
