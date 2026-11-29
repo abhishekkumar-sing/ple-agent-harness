@@ -48,9 +48,12 @@ SMALL_TASK_MB = 4096
 
 
 def docker_memory_mb() -> int:
-  out = subprocess.run(["docker", "info", "--format", "{{.MemTotal}}"],
-                       capture_output=True, text=True, check=True).stdout
-  return int(out.strip()) // (1024 * 1024)
+  # Docker names the field MemTotal; Podman's docker-compatible CLI calls it Host.MemTotal
+  for field in ("{{.MemTotal}}", "{{.Host.MemTotal}}"):
+    out = subprocess.run(["docker", "info", "--format", field], capture_output=True, text=True)
+    if out.returncode == 0 and out.stdout.strip().isdigit():
+      return int(out.stdout.strip()) // (1024 * 1024)
+  raise RuntimeError("docker info reports no total memory")
 
 
 def pypi_reachable() -> bool:
