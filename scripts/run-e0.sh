@@ -50,6 +50,10 @@ export PATH="$PWD/.venv/bin:$PATH"
 # rootless Podman); it is put first only for this launcher's commands
 if [[ -d "${PLE_BIN:-$HOME/ple-bin}" ]]; then export PATH="${PLE_BIN:-$HOME/ple-bin}:$PATH"; fi
 export PYTHONPATH="$(realpath ../ple)"
+# temporary files (Harbor's compose files, Podman's build scratch space) go under runs/,
+# not the system /tmp, which can be on a small root filesystem; PLE_TMPDIR overrides it
+export TMPDIR="${PLE_TMPDIR:-$PWD/runs/.tmp}"
+mkdir -p "$TMPDIR"
 export PYTHONDONTWRITEBYTECODE=1
 out="$PWD/runs/$run_name"
 entry="$PWD/runs/entries/$run_name"
