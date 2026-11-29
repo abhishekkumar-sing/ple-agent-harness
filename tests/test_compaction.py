@@ -53,5 +53,35 @@ class NotesBackoffTest(unittest.TestCase):
     self.assertEqual(calls, [1, 2])
 
 
+
+class OutageTest(unittest.TestCase):
+
+  def test_a_15_minute_outage_is_waited_out(self):
+    import openai
+    from unittest import mock
+    agent, _ = agent_with_notes([])
+    calls, slept = [], []
+
+    async def stream(messages, tool_choice, reserve, head=None):
+      calls.append(1)
+      if sum(slept) < 15 * 60:  # down for 15 minutes
+        raise openai.APIConnectionError(request=mock.Mock())
+      r = serve.Reply()
+      r.text, r.finish = "ok", "stop"
+      return r
+
+    async def sleep(seconds):
+      slept.append(seconds)
+
+    async def record(reply):
+      return None
+
+    agent.stream, agent.record = stream, record
+    with mock.patch.object(serve.asyncio, "sleep", sleep):
+      reply = asyncio.run(agent.complete())
+    self.assertEqual(reply.text, "ok")
+    self.assertGreaterEqual(sum(slept), 15 * 60)
+
+
 if __name__ == "__main__":
   unittest.main()
