@@ -46,6 +46,9 @@ else
 fi
 
 export PATH="$PWD/.venv/bin:$PATH"
+# a docker shim kept for PLE alone (e.g. ~/ple-bin/docker translating Docker CLI forms for
+# rootless Podman); it is put first only for this launcher's commands
+if [[ -d "${PLE_BIN:-$HOME/ple-bin}" ]]; then export PATH="${PLE_BIN:-$HOME/ple-bin}:$PATH"; fi
 export PYTHONPATH="$(realpath ../ple)"
 export PYTHONDONTWRITEBYTECODE=1
 out="$PWD/runs/$run_name"
