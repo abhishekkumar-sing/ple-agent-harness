@@ -681,23 +681,6 @@ def response_input(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
   return items
 
 
-def notes_from_calls(calls: dict[str, dict[str, Any]]) -> str:
-  """The longest text argument of tool calls in a notes reply.
-
-  Asked for notes, a model may try to save them with write_file instead; the
-  call's content is the notes.
-  """
-  texts = []
-  for call in calls.values():
-    try:
-      args = json.loads(call.get("arguments") or "{}")
-    except ValueError:
-      continue
-    if isinstance(args, dict):
-      texts += [v for v in args.values() if isinstance(v, str)]
-  return max(texts, key=len, default="") if any(len(t) > 200 for t in texts) else ""
-
-
 def chat_usage(usage: Any) -> Any:
   """Returns Responses API `usage` in the shape `record` and `report` read.
 
@@ -2110,7 +2093,7 @@ class Agent:
     if notes.finish is None:
       await self.notes_failed("the notes were cut short, so the turns are kept")
       return bool(cuts)
-    text = visible(notes.text) or (notes_from_calls(notes.calls) if VERIFY else "")
+    text = visible(notes.text)
     if not text:
       out = getattr(notes.usage, "completion_tokens", None)
       await self.notes_failed(

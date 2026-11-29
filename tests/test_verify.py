@@ -221,12 +221,6 @@ class E21Test(unittest.TestCase):
     self.assertEqual(asyncio.run(agent.probe(1700000000)), "")
     self.assertFalse(any(c.startswith("python3 - ") for c in session.commands))
 
-  def test_notes_are_recovered_from_a_write_file_call(self):
-    notes = "## Task\n" + "detail " * 60
-    calls = {"c1": {"name": "write_file", "arguments": json.dumps({"path": "/tmp/NOTES.md", "content": notes})}}
-    self.assertEqual(serve.notes_from_calls(calls), notes)
-    self.assertEqual(serve.notes_from_calls({"c1": {"name": "bash", "arguments": '{"command": "ls"}'}}), "")
-
   def test_mcp_tasks_get_the_mcp_hint(self):
     session = VerifySession()
     session.exec_output = "## Files"

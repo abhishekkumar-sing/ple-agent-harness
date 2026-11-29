@@ -36,6 +36,8 @@ def main() -> None:
     parser.add_argument("--thinking-budget", type=int, default=0)
     parser.add_argument("--nudge", help="Extra user message appended before the request")
     parser.add_argument("--notes", action="store_true", help="Send the starter's compaction notes request")
+    parser.add_argument("--no-tools", action="store_true",
+                        help="Send no tools at all, as NOTES_WITHOUT_TOOLS does for the notes request")
     parser.add_argument("--steps", type=int, help="Replay only the first N trajectory steps")
     parser.add_argument("--save-reasoning", type=Path, help="Write the streamed reasoning to this file")
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
@@ -80,8 +82,8 @@ def main() -> None:
     client = openai.OpenAI(base_url=env["PLE_MODEL_BASE_URL"], api_key=env["MODEL_API_KEY"])
     started = time.time()
     stream = client.chat.completions.create(
-        model=args.model, messages=messages, tools=serve.TOOLS,
-        tool_choice="none" if args.notes else "auto",
+        model=args.model, messages=messages,
+        **({} if args.no_tools else {"tools": serve.TOOLS, "tool_choice": "none" if args.notes else "auto"}),
         stream=True, stream_options={"include_usage": True},
         max_completion_tokens=args.max_output, **options,
     )
