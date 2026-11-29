@@ -319,7 +319,7 @@ class ProbeScriptTest(unittest.TestCase):
     self.assertIn("overall extent in metres (ifcopenshell.geom, SI): 0.027 x 0.021", out)
     self.assertIn("overall extent in metres (ifcopenshell.geom, SI): 27.000 x 21.000", out)
     # a pipe pierces a beam; a cable tray beside them touches nothing
-    self.assertIn("clashes over 2 mm (flow segments and fittings against all solids): 1", out)
+    self.assertIn("clashes over 2 mm (flow segments and fittings against all solids, only against what this file models): 1", out)
     self.assertIn("IfcPipeSegment 'CHW-1' x IfcBeam 'B-1'", out)
     self.assertIn("IFC clashes over 2 mm: 1", out)
     # near contacts are information: they never count as defects

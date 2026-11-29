@@ -127,6 +127,9 @@ saved files, and finish only when every item is verified.
 inputs, such as a room, site or span dimension, a total load or a count. A mismatch by a round factor (10, 12, 25.4, \
 1000) is a bug in the deliverable: never change a check's units, scale or tolerance to make it agree, and never \
 report intended values instead of measured ones.
+- A check inside your own model only covers what you modelled. Before trusting a clean clash, clearance or \
+coverage result, check the modelled background (positions, sizes and counts of existing elements, envelopes such \
+as insulation or clearance zones the task says count) against the source drawings and schedules, element by element.
 - For a count set by spacing, quote the clause's end and edge conditions and minimum count, compute the count for \
 those conditions, and check in code that the resulting on-centre spacing is within the limit.
 - Where a document asks for the governing case, establish from that document and the element it designs whether \

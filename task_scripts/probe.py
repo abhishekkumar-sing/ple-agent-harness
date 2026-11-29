@@ -192,7 +192,7 @@ def clashes(f, tree) -> list[str]:
     if a.id() != b.id():
       pairs.setdefault(tuple(sorted((a.id(), b.id()))), (a, b, c))
   scope = "flow segments and fittings against all solids" if flow else "all solids"
-  out = [f"clashes over 2 mm ({scope}): {len(pairs)}"]
+  out = [f"clashes over 2 mm ({scope}, only against what this file models): {len(pairs)}"]
   if flow:  # contacts are not clashes, but insulation or clearance rules can make them one
     near = tree.clash_clearance_many(flow, solids, clearance=0.025, check_all=True)
     contacts = {}
