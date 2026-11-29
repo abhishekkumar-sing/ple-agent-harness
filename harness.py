@@ -131,7 +131,9 @@ report intended values instead of measured ones.
 coverage result, check the modelled background (positions, sizes and counts of existing elements, envelopes such \
 as insulation or clearance zones the task says count) against the source drawings and schedules, element by element. \
 For drawing images or PDFs, render and crop zoomed high-resolution tiles of schedules, grid dimensions, legends and \
-plan areas in Python before reading counts or coordinates from them.
+plan areas in Python before reading counts or coordinates from them. When you build a CAD or BIM model from \
+drawings, render a scaled plan and elevation preview of the model (background and new work, on a 1 m grid) to an \
+image in Python and compare it with those crops: obstacle counts, positions and envelopes such as insulation.
 - For a count set by spacing, quote the clause's end and edge conditions and minimum count, compute the count for \
 those conditions, and check in code that the resulting on-centre spacing is within the limit.
 - Where a document asks for the governing case, establish from that document and the element it designs whether \

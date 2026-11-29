@@ -12,7 +12,7 @@ The run is `e2-verify-1` at commit `4c9345c` on `qwen3.8-flash-next` at `:3026`,
 | `mv-conveyance-study` | 0.188 | 0.234 | 70,114,522 | 1,151,046 | 354 min | Yes |
 | `wind-diaphragm-shear` | 0.311 | 0.219 | 38,812,125 | 761,631 | 245 min | No; the model server went down mid-run |
 
-No hard gate passed in E2. On the two valid tasks, E2 removed the specific failure each one had in E1, and the task now fails on the next one.
+No hard gate passed in E2. E2 ran three tasks and left out civil: `data-center-site-model` scored 1.000 in E0, E0.1 and E1, where the four-discipline hidden-mix mean was 0.254 (`docs/e1-results.md`). The E2 summary's weighted mean, 0.118, covers mechanical, electrical and structural only and is not comparable. On the two valid tasks, E2 removed the specific failure each one had in E1, and the task now fails on the next one.
 
 ## Mechanical: the unit error is fixed; clashes are the new gate failure
 
@@ -23,7 +23,9 @@ No hard gate passed in E2. On the two valid tasks, E2 removed the specific failu
 | Hard-clash gate | Passed (0) | Failed (151 clashes, 63.7 per 100 m of route) |
 | Rule violations | 23 clear height | 24 clear height and 5 tray-stack headroom |
 
-The agent created `/tmp/checklist.md` about 2.3 hours in. Item two was the units contract: "IFC4, mm project units, placement translations in METRES". All 37 items were still unticked about an hour later. One exit check fired with 174 minutes left; the probe returned 788 characters and the agent resumed tool use. The agent's own `reconciliation.json` reported "hard_clashes_over_2mm: 0" against the grader's 151, so its clash check disagreed with the grader, as its scale check had in E1. The probe does not measure clashes.
+The agent created `/tmp/checklist.md` about 2.3 hours in. Item two was the units contract: "IFC4, mm project units, placement translations in METRES". All 37 items were still unticked about an hour later. One exit check fired with 174 minutes left; the probe returned 788 characters and the agent resumed tool use. The agent's own `reconciliation.json` reported "hard_clashes_over_2mm: 0" against the grader's 151, so its clash check disagreed with the grader, as its scale check had in E1. The probe did not measure clashes in E2.
+
+Since then, with E2.1's clash check, the agent's model was rebuilt by running its saved `solution.py` (the run saved no IFC). Every counting mode finds no overlap over 2 mm: the probe's intersection test of flow elements, all MEP elements, all 410 solids against each other at 0 mm, collision with touching counted, and plain bounding boxes. The grader's output gives only the count (151, 63.7 per 100 m) and no breakdown. The model is clean against itself, so the clashes must be against something it does not contain: the hall background from the drawings, or envelopes such as the 25.4 mm insulation that the task says count (`instruction.md:21,38`). This is an inference; the grader source is not read. The verify rules now ask for the background and envelopes to be checked against zoomed crops and a rendered preview of the drawings (`41ce09d`, `4e1cb8a`).
 
 ## Electrical: cost totals now score; the register still forfeits the gate
 
