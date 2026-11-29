@@ -33,11 +33,14 @@ gets a request to verify the deliverables on disk instead of ending the run.
 deliverables in each exit check, and a 15-minute wrap-up warning (E2); the
 probe also runs every 15 turns, exit checks repeat while it finds defects, a
 checklist is seeded, and failed compaction notes fall back to trimming (E2.1).
+`OFFLOAD_OBS` (unset by default) keeps long bash output in files and stubs
+repeated reads of unchanged files (E3.0).
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -180,6 +183,11 @@ WRAP_UP = (
     "About 15 minutes are left. Stop exploring: make sure the best version of every deliverable is saved at its"
     " exact path, opens, and passes your checks, restoring your backup if a later edit broke it."
 )
+# E3.0: with OFFLOAD_OBS set, bash output over OFFLOAD_CHARS is saved to a file
+# in the task container and summarized, and a repeated read of an unchanged
+# file is stubbed while the earlier result is still in context.
+OFFLOAD_OBS = os.environ.get("OFFLOAD_OBS", "") not in ("", "0")
+OFFLOAD_CHARS = 4000
 TOOL_RESULT_CHARS = 30_000
 # MCP tools are offered as functions up to this many characters of JSON in all
 DIRECT_MCP_CHARS = 40_000
@@ -979,6 +987,8 @@ class Agent:
     # E2.1: the probe's last run (container clock) and defect count
     self.last_probe_epoch, self.defects, self.saved_deliverable = 0, 0, False
     self.no_tools = False  # set while a compaction request goes without tools
+    # E3.0: by path, the SHA-256 of the last read and the tool message holding it
+    self.reads: dict[str, tuple[str, dict[str, Any]]] = {}
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -1101,9 +1111,16 @@ class Agent:
               f" Your reply hit the {self.max_output}-token output limit; write"
               " large files in parts."
           )
+        read = OFFLOAD_OBS and call["name"] == "read_file" and isinstance(args, dict)
+        if read:
+          path, digest = str(args.get("path", "")), hashlib.sha256(result.encode()).hexdigest()
+          if self.read_still_shown(path, digest, result):
+            result = f"{path} is unchanged since you last read it; that result is still above."
         self.messages.append(
             {"role": "tool", "tool_call_id": call["id"], "content": result}
         )
+        if read and not result.endswith("that result is still above."):
+          self.reads[path] = (digest, self.messages[-1])
       left = self.session.time_left()
       if left is not None:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
@@ -1127,6 +1144,19 @@ class Agent:
         await self.session.log("checklist reminder sent")
       if self.prompt_tokens > self.compact_at():
         await self.compact()
+
+  def read_still_shown(self, path: str, digest: str, result: str) -> bool:
+    """Whether this exact read is still shown in full in the conversation.
+
+    The earlier tool message must hold the same content, byte for byte; the
+    harness only ever appends to it. Compaction and trimming break the match.
+    """
+    seen = self.reads.get(path)
+    return bool(
+        seen and len(result) > 600 and seen[0] == digest
+        and any(m is seen[1] for m in self.messages)
+        and seen[1]["content"][:len(result)] == result
+    )
 
   async def container_time(self) -> int:
     """Returns the task container's clock in epoch seconds, or 0 if unknown."""
@@ -1909,10 +1939,18 @@ class Agent:
         command, taskbridge.positive_int(timeout_sec, 120, cap)
     )
     note = " (timed out)" if result.get("timed_out") else ""
-    return (
-        "exit code"
-        f" {result['exit_code']}{note}\n{result['output'] or '(no output)'}"
-    )
+    output = result["output"] or "(no output)"
+    if OFFLOAD_OBS and len(output) > OFFLOAD_CHARS:
+      path = f"/tmp/obs_{self.turns}_{len(self.messages)}.txt"
+      try:
+        await self.session.write_file(path, output)
+        output = (
+            output[:1500] + f"\n[... {len(output) - 3000} characters omitted; the full output is in"
+            f" {path} ...]\n" + output[-1500:]
+        )
+      except taskbridge.TaskError:
+        pass  # keep the full output when it cannot be saved
+    return f"exit code {result['exit_code']}{note}\n{output}"
 
   async def read_file(self, path: str) -> str:
     """Reads a UTF-8 text file from `path` in the task container.

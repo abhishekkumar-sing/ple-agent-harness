@@ -43,6 +43,10 @@ def probe(env: dict[str, str], base_url: str, key: str, model: str) -> str | Non
   return None
 
 
+# the largest task memory that may run alongside another
+SMALL_TASK_MB = 4096
+
+
 def docker_memory_mb() -> int:
   out = subprocess.run(["docker", "info", "--format", "{{.MemTotal}}"],
                        capture_output=True, text=True, check=True).stdout
@@ -64,6 +68,7 @@ def main() -> int:
   parser.add_argument("--tasks-dir", type=Path, required=True)
   parser.add_argument("--env-file", type=Path)
   parser.add_argument("--model-base-url", required=True)
+  parser.add_argument("--trials", type=int, default=1, help="tasks the evaluator runs at once")
   args = parser.parse_args()
 
   submission = yaml.safe_load((args.entry / "submission.yaml").read_text())
@@ -78,15 +83,28 @@ def main() -> int:
   failed |= error is not None
 
   memory = docker_memory_mb()
-  needs_pypi = []
+  needs_pypi, needs = [], {}
   for task in args.tasks.split(","):
     folder = args.tasks_dir / task
     limits = tomllib.loads((folder / "task.toml").read_text()).get("environment", {})
-    need = int(limits.get("memory_mb", 0))
-    if need > memory:
-      print(f"memory: {task} needs {need} MB, Docker has {memory} MB")
+    needs[task] = int(limits.get("memory_mb", 0))
+    if needs[task] > memory:
+      print(f"memory: {task} needs {needs[task]} MB, Docker has {memory} MB")
       failed = True
-    dockerfile = folder / "environment" / "Dockerfile"
+  if args.trials > 1:
+    big = [t for t, n in needs.items() if n > SMALL_TASK_MB]
+    if big:
+      print(f"concurrency: {args.trials} at once is only for tasks of {SMALL_TASK_MB} MB or less;"
+            f" run {', '.join(big)} with PLE_TRIALS=1")
+      failed = True
+    elif sum(sorted(needs.values(), reverse=True)[:args.trials]) > memory:
+      print(f"memory: {args.trials} tasks at once need more than Docker's {memory} MB")
+      failed = True
+    others = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True).stdout.split()
+    if any(n.startswith("param-dap") for n in others):
+      print("warning: param-dap containers are running and share Docker's memory with the tasks")
+  for task in needs:
+    dockerfile = args.tasks_dir / task / "environment" / "Dockerfile"
     if dockerfile.exists() and "pip install" in dockerfile.read_text():
       needs_pypi.append(task)
   if needs_pypi and not pypi_reachable():

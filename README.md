@@ -71,6 +71,12 @@ For compaction:
 - When notes still fail, older tool results are trimmed.
 - `NOTES_WITHOUT_TOOLS=1`, which is off by default and untested live, sends notes requests with no tools.
 
+## E3.0 cost and throughput
+
+`OFFLOAD_OBS=1`, which is off by default so that E2.1 comparisons stay clean, adds two token guards. Bash output over 4,000 characters is saved to `/tmp/obs_*.txt` in the task container, and the model sees its first and last 1,500 characters and the path. A read is replaced by a short note only when its SHA-256 equals the last read of that path and the earlier tool message still starts with exactly that content. An edited, truncated, trimmed or compacted file is read in full.
+
+`PLE_TRIALS=N` runs N tasks at once. The preflight allows more than one only when every selected task needs 4,096 MB or less, checks that the N largest fit in Docker's memory together, and warns when `param-dap` containers are running.
+
 ## Run the E0 pilot
 
 After the offline checks, run the real Qwen pilot with a new run name. The launcher first runs `scripts/preflight.py`, which sends one request with the entry's reasoning settings and stops on a 400, stops when Docker has less memory than a selected task needs, and warns when pypi.org is unreachable for a task image that installs packages. The launcher prepares a checkout of the committed entry under ignored `runs/entries/`, runs `kit check`, then runs the evaluator with a single trial at a time. It writes the evaluator results, a score and usage TSV, and the harness and kit revisions under `runs/<run-name>/`. Use the sibling PLE kit and downloaded dataset as read-only inputs.

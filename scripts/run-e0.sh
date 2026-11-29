@@ -58,13 +58,15 @@ profile_args=()
 if [[ -f "$env_file" ]]; then profile_args=(--env-file "$env_file"); fi
 profile=$(.venv/bin/python scripts/apply-profile.py "$entry/submission.yaml" "${profile_args[@]}")
 echo "$profile"
-preflight=(--tasks "$tasks" --tasks-dir dataset/tasks --model-base-url "$PLE_MODEL_BASE_URL")
+# PLE_TRIALS tasks run at once (default 1); the preflight allows more only for 4 GB tasks
+trials=${PLE_TRIALS:-1}
+preflight=(--tasks "$tasks" --tasks-dir dataset/tasks --model-base-url "$PLE_MODEL_BASE_URL" --trials "$trials")
 if [[ -f "$env_file" ]]; then preflight+=(--env-file "$env_file"); fi
 .venv/bin/python scripts/preflight.py "$entry" "${preflight[@]}"
 .venv/bin/python -m kit check "$entry" "${config[@]}"
 status=0
 .venv/bin/python ../ple/eval/run.py "$entry" "${config[@]}" \
-  --tasks-dir dataset/tasks --tasks "$tasks" --trials 1 --no-export --out "$out" || status=$?
+  --tasks-dir dataset/tasks --tasks "$tasks" --trials "$trials" --no-export --out "$out" || status=$?
 if [[ -f "$out/results.json" ]]; then
   printf 'harness_commit=%s\nkit_commit=%s\n%s\n' "$harness_commit" "$kit_commit" "$profile" > "$out/e0-revisions.txt"
   .venv/bin/python scripts/summarize-e0.py "$out/results.json" --tasks "$tasks" | tee "$out/e0-summary.tsv" || {

@@ -241,6 +241,39 @@ class E21Test(unittest.TestCase):
     self.assertIn(serve.MCP_HINT, agent.messages[1]["content"])
 
 
+class OffloadTest(unittest.TestCase):
+  """E3.0 (OFFLOAD_OBS): long bash output in files, stubs for unchanged reads."""
+
+  def test_long_bash_output_is_kept_in_a_file(self):
+    session = VerifySession(bash_output="x" * 10_000)
+    agent = serve.Agent(session)
+    with mock.patch.object(serve, "OFFLOAD_OBS", True):
+      out = asyncio.run(agent.bash("ls"))
+    path = next(iter(session.written))
+    self.assertEqual(len(session.written[path]), 10_000)
+    self.assertIn(path, out)
+    self.assertLess(len(out), 3_300)
+
+  def test_short_or_unflagged_output_is_unchanged(self):
+    agent = serve.Agent(VerifySession(bash_output="x" * 10_000))
+    self.assertIn("x" * 10_000, asyncio.run(agent.bash("ls")))  # flag off
+
+  def test_repeated_read_stub_needs_identical_content(self):
+    import hashlib
+    agent = serve.Agent(VerifySession())
+    text = "".join(f"line {n}\n" for n in range(200))
+    shown = {"role": "tool", "tool_call_id": "1",
+             "content": text + "\n[42 minutes left]\n\nThe harness measured the saved files: ..."}
+    agent.messages = [shown]
+    agent.reads["/a.txt"] = (hashlib.sha256(text.encode()).hexdigest(), shown)
+    digest = lambda t: hashlib.sha256(t.encode()).hexdigest()
+    self.assertTrue(agent.read_still_shown("/a.txt", digest(text), text))  # unchanged, footers after
+    edited = "".join(f"line {n}\n" for n in range(150))  # last lines deleted
+    self.assertFalse(agent.read_still_shown("/a.txt", digest(edited), edited))
+    shown["content"] = text[:300] + "[... trimmed ...]"  # the earlier copy was trimmed
+    self.assertFalse(agent.read_still_shown("/a.txt", digest(text), text))
+
+
 class ProbeScriptTest(unittest.TestCase):
   """Runs task_scripts/probe.py on files written here, with only the standard library."""
 
