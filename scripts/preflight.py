@@ -30,6 +30,8 @@ def probe(env: dict[str, str], base_url: str, key: str, model: str) -> str | Non
   options["reasoning_effort"] = serve.EFFORT
   if int(env.get("THINKING_TOKEN_BUDGET") or 0):
     options["extra_body"] = {"thinking_token_budget": int(env["THINKING_TOKEN_BUDGET"])}
+  if not key:
+    return "no MODEL_API_KEY in the env file or environment"
   client = openai.OpenAI(base_url=base_url, api_key=key, timeout=180, max_retries=0)
   try:
     client.chat.completions.create(

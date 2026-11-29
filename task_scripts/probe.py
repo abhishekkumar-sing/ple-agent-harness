@@ -2,9 +2,12 @@
 
 Usage: python3 probe.py SINCE_EPOCH ROOT...
 
-Reports every deliverable-format file under DIR changed after SINCE_EPOCH,
-recursing into .zip archives. Uses only the standard library, plus
-ifcopenshell, ezdxf or PyMuPDF when the image has them. It never writes.
+Reports every deliverable-format file under each ROOT changed after
+SINCE_EPOCH, recursing into .zip archives, plus deliverable scripts newer than
+the outputs beside them and the state of /tmp/checklist.md. The first line is
+`probe_time=<epoch>`; the last is `defects: N`, a count the harness acts on.
+Uses only the standard library, plus ifcopenshell, ezdxf or PyMuPDF when the
+image has them. It never writes.
 """
 
 from __future__ import annotations
@@ -14,12 +17,18 @@ import io
 import os
 import re
 import sys
+import time
 import tempfile
 import warnings
 import zipfile
 import xml.etree.ElementTree as ET
 
 FORMATS = (".ifc", ".dxf", ".xlsx", ".xlsm", ".csv", ".pdf", ".docx", ".zip")
+CHECKLIST = "/tmp/checklist.md"
+OUTPUT_DIRS = ("output", "submission", "deliverables")
+# products that are not solids to clash: spaces enclose everything else
+NOT_SOLIDS = ("IfcSpatialElement", "IfcOpeningElement", "IfcAnnotation", "IfcVirtualElement", "IfcGrid", "IfcPort")
+DEFECTS = []  # (kind, count) found while reporting
 SKIP_DIRS = {"__pycache__", ".git", ".venv", "node_modules", "work", "tmp", "scratch", ".apps_data"}
 # functions Excel reads only with an _xlfn. or _xlpm. prefix in the file
 MODERN = re.compile(r"(?<![._A-Z])(XLOOKUP|XMATCH|LET|LAMBDA|FILTER|UNIQUE|SORT|SORTBY|SEQUENCE|TEXTJOIN|IFS|SWITCH|MAXIFS|MINIFS|CONCAT)\(", re.I)
@@ -46,6 +55,12 @@ def xlsx(data: bytes) -> list[str]:
         if v is None or v.text in (None, ""):
           uncached += 1
         modern.update(m.upper() for m in MODERN.findall(f.text or ""))
+    if uncached:
+      DEFECTS.append(("formulas with no cached value", uncached))
+    if errors:
+      DEFECTS.append(("spreadsheet error cells", errors))
+    if modern:
+      DEFECTS.append(("modern functions without a prefix", len(modern)))
     line = f"sheet {name!r}: {rows} rows, {formulas} formulas"
     if formulas:
       line += f", {uncached} with no cached value"
@@ -96,43 +111,96 @@ def ifc(path: str) -> list[str]:
   try:
     import ifcopenshell, ifcopenshell.geom
   except ImportError:
-    out.append("no ifcopenshell: extents not measured")
+    out.append("no ifcopenshell: extents and clashes not measured")
     return out
   f = ifcopenshell.open(path)
+  no_shape = {}
+  for el in f.by_type("IfcProduct"):
+    if not getattr(el, "Representation", None) and (
+        not el.is_a("IfcSpatialStructureElement") or el.is_a("IfcBuilding")):
+      no_shape[el.is_a()] = no_shape.get(el.is_a(), 0) + 1
+  # one triangulation, in world coordinates, feeds both the extents and the clash tree
   settings = ifcopenshell.geom.settings()
   settings.set("use-world-coords", True)
-  lo, hi, failed, by_class, no_shape = [float("inf")] * 3, [float("-inf")] * 3, 0, {}, {}
-  for el in f.by_type("IfcProduct")[:600]:
-    if not getattr(el, "Representation", None):
-      if not el.is_a("IfcSpatialStructureElement") or el.is_a("IfcBuilding"):
-        no_shape[el.is_a()] = no_shape.get(el.is_a(), 0) + 1
-      continue
-    try:
-      shape = ifcopenshell.geom.create_shape(settings, el)  # keep alive while reading
+  it = ifcopenshell.geom.iterator(settings, f, 1)
+  tree, lo, hi, by_class, shapes = ifcopenshell.geom.tree(), [float("inf")] * 3, [float("-inf")] * 3, {}, 0
+  if it.initialize():  # add_iterator alone leaves the tree empty in 0.8.4
+    while True:
+      shape = it.get()
+      tree.add_element(shape)
+      shapes += 1
       v = shape.geometry.verts
-    except Exception:
-      failed += 1
-      continue
-    xs, ys, zs = v[0::3], v[1::3], v[2::3]
-    if not xs:
-      continue
-    box = (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs))
-    lo = [min(a, b) for a, b in zip(lo, box[0])]
-    hi = [max(a, b) for a, b in zip(hi, box[1])]
-    size = max(b - a for a, b in zip(*box))
-    c = by_class.setdefault(el.is_a(), [0, 0.0])
-    c[0] += 1
-    c[1] = max(c[1], size)
+      xs, ys, zs = v[0::3], v[1::3], v[2::3]
+      if xs:
+        box = (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs))
+        lo = [min(a, b) for a, b in zip(lo, box[0])]
+        hi = [max(a, b) for a, b in zip(hi, box[1])]
+        kind = f.by_id(shape.id).is_a()
+        c = by_class.setdefault(kind, [0, 0.0])
+        c[0] += 1
+        c[1] = max(c[1], max(b - a for a, b in zip(*box)))
+      if not it.next():
+        break
   if lo[0] != float("inf"):
     out.append("overall extent in metres (ifcopenshell.geom, SI): " + " x ".join(f"{b - a:.3f}" for a, b in zip(lo, hi)))
     out.append("largest dimension by class in metres: " + ", ".join(
         f"{k}={s:.3f} (n={n})" for k, (n, s) in sorted(by_class.items())))
-  if lo[0] == float("inf"):
+  else:
     out.append("NO element has measurable geometry")
+    DEFECTS.append(("IFC with no measurable geometry", 1))
   if no_shape:
     out.append("products with no geometry: " + ", ".join(f"{k}={v}" for k, v in sorted(no_shape.items())))
-  if failed:
-    out.append(f"{failed} elements failed to triangulate")
+  if shapes:
+    out += clashes(f, tree)
+  return out
+
+
+def label(el) -> str:
+  """The object type of a generic proxy, which says what it stands for."""
+  return f"/{el.ObjectType}" if el.is_a("IfcBuildingElementProxy") and getattr(el, "ObjectType", None) else ""
+
+
+# a clash search is one C++ call that no signal can stop, so size bounds it
+MAX_CLASH_SOLIDS = 3000
+
+
+def clashes(f, tree) -> list[str]:
+  """Counts solids overlapping by more than 2 mm: flow segments and fittings
+  against every other solid, or all solids when there are none."""
+  solids = [p for p in f.by_type("IfcProduct")
+            if getattr(p, "Representation", None) and not any(p.is_a(t) for t in NOT_SOLIDS)]
+  if len(solids) > MAX_CLASH_SOLIDS:
+    return [f"clash check skipped: {len(solids)} solids is over {MAX_CLASH_SOLIDS}"]
+  flow = [p for p in solids if p.is_a("IfcFlowSegment") or p.is_a("IfcFlowFitting")]
+  found = tree.clash_intersection_many(flow or solids, solids, tolerance=0.002, check_all=True)
+  pairs = {}
+  for c in found:
+    a, b = f.by_id(c.a.id()), f.by_id(c.b.id())
+    if a.id() != b.id():
+      pairs.setdefault(tuple(sorted((a.id(), b.id()))), (a, b, c))
+  scope = "flow segments and fittings against all solids" if flow else "all solids"
+  out = [f"clashes over 2 mm ({scope}): {len(pairs)}"]
+  if flow:  # contacts are not clashes, but insulation or clearance rules can make them one
+    near = tree.clash_clearance_many(flow, solids, clearance=0.025, check_all=True)
+    contacts = {}
+    for c in near:
+      a, b = f.by_id(c.a.id()), f.by_id(c.b.id())
+      key = tuple(sorted((a.id(), b.id())))
+      if a.id() != b.id() and key not in pairs:
+        k = " x ".join(sorted((a.is_a() + label(a), b.is_a() + label(b))))
+        contacts.setdefault(k, set()).add(key)
+    if contacts:
+      out.append("within 25 mm of a flow segment or fitting (not clashes; insulation or clearance rules may count"
+                 " them): " + ", ".join(f"{k}={len(v)}" for k, v in sorted(contacts.items(), key=lambda x: -len(x[1]))))
+  if pairs:
+    DEFECTS.append(("IFC clashes over 2 mm", len(pairs)))
+    kinds = {}
+    for a, b, _ in pairs.values():
+      k = " x ".join(sorted((a.is_a(), b.is_a())))
+      kinds[k] = kinds.get(k, 0) + 1
+    out.append("  by class pair: " + ", ".join(f"{k}={n}" for k, n in sorted(kinds.items(), key=lambda x: -x[1])))
+    for a, b, c in list(pairs.values())[:10]:
+      out.append(f"  {a.is_a()} {a.Name!r} x {b.is_a()} {b.Name!r} at ({c.p1[0]:.3f}, {c.p1[1]:.3f}, {c.p1[2]:.3f}) m")
   return out
 
 
@@ -166,6 +234,7 @@ def facts(name: str, path: str | None, data: bytes | None, depth: int = 0) -> li
       data = fh.read()
   lines = [f"{pad}{name} ({len(data)} bytes)"]
   if not data:
+    DEFECTS.append(("empty files", 1))
     return lines + [f"{pad}  EMPTY FILE"]
   try:
     if ext == ".zip":
@@ -209,10 +278,54 @@ def main() -> None:
         p = os.path.join(root, f)
         if f.lower().endswith(FORMATS) and os.path.getmtime(p) > since:
           found.append(p)
+  print(f"probe_time={int(time.time())}")
   if not found:
-    print("no deliverable-format files (.ifc .dxf .xlsx .csv .pdf .docx .zip) changed since the task started")
+    print("no deliverable-format files (.ifc .dxf .xlsx .csv .pdf .docx .zip) changed since the last probe")
   for p in sorted(set(found)):
     print("\n".join(facts(p, p, None)))
+  for line in stale_scripts(dirs, since):
+    print(line)
+  print(checklist())
+  total = sum(n for _, n in DEFECTS)
+  print(f"defects: {total}" + (" (" + "; ".join(f"{k}: {n}" for k, n in DEFECTS) + ")" if DEFECTS else ""))
+
+
+def stale_scripts(dirs: list[str], since: float) -> list[str]:
+  """Flags changed .py files in output folders that are newer than their outputs."""
+  out = []
+  for top in dirs:
+    for root, subdirs, files in os.walk(top):
+      subdirs[:] = [d for d in subdirs if d not in SKIP_DIRS]
+      if os.path.basename(root) not in OUTPUT_DIRS:
+        continue
+      for f in files:
+        p = os.path.join(root, f)
+        if not f.endswith(".py") or os.path.getmtime(p) <= since:
+          continue
+        outputs = [os.path.join(root, g) for g in files if g.lower().endswith(FORMATS)]
+        newest = max((os.path.getmtime(o) for o in outputs), default=None)
+        if newest is None:
+          out.append(f"{p}: no generated output beside this script; run it to check what it writes")
+          DEFECTS.append(("scripts with no generated output", 1))
+        elif newest < os.path.getmtime(p):
+          out.append(f"{p}: changed after its outputs were written; run it again before measuring them")
+          DEFECTS.append(("scripts newer than their outputs", 1))
+  return out
+
+
+def checklist() -> str:
+  """Reports how many items of the checklist are ticked."""
+  try:
+    with open(CHECKLIST, errors="replace") as fh:
+      text = fh.read()
+  except OSError:
+    DEFECTS.append(("missing checklist", 1))
+    return f"checklist {CHECKLIST}: missing"
+  todo = len(re.findall(r"^\s*[-*]\s*\[ \]", text, re.M))
+  done = len(re.findall(r"^\s*[-*]\s*\[[xX]\]", text, re.M))
+  if todo:
+    DEFECTS.append(("unticked checklist items", todo))
+  return f"checklist {CHECKLIST}: {done} ticked, {todo} unticked"
 
 
 if __name__ == "__main__":

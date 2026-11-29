@@ -30,7 +30,9 @@ vLLM servers through their `thinking_token_budget` request field.
 gets a request to verify the deliverables on disk instead of ending the run.
 `RECON` (unset by default) adds a workspace inventory and format rules (E1).
 `VERIFY` (unset by default) adds checking rules, a read-only probe of the saved
-deliverables in each exit check, and a 15-minute wrap-up warning (E2).
+deliverables in each exit check, and a 15-minute wrap-up warning (E2); the
+probe also runs every 15 turns, exit checks repeat while it finds defects, a
+checklist is seeded, and failed compaction notes fall back to trimming (E2.1).
 """
 
 from __future__ import annotations
@@ -132,8 +134,47 @@ ssconvert if installed, else write each formula with its value (xlsxwriter's wri
 cached value to each formula cell. Use classic functions (SUM, SUMPRODUCT, INDEX/MATCH, IF, MIN, MAX, ROUNDUP), \
 not XLOOKUP, LET or FILTER.
 - Once a deliverable passes your checks, keep a copy before editing it further, and restore the copy if a later \
-edit breaks it."""
+edit breaks it.
+- If the task offers its own tools, use them early to read the records they hold (messages, logs, databases, \
+documents), and add what governs the work to your checklist."""
 VERIFY_NOTES = " Include the path and state of your checklist."
+# E2.1: the probe also runs every PROBE_EVERY turns on files changed since its
+# last run, and an exit check is repeated while it reports defects and more
+# than WRAP_UP_SEC remain. Recon seeds CHECKLIST_SEED; the agent is reminded
+# once at CHECKLIST_TURN if the file is still the seed.
+PROBE_EVERY = 15
+CHECKLIST_TURN = 18
+CHECKLIST_SEED = """# Checklist: tick an item ([x]) only after checking it in the saved files
+## Deliverables (exact path and format of each)
+- [ ] list each deliverable here
+## Requirements (document and clause) x each scenario or entity they apply to
+- [ ] list each requirement here
+## Input facts (value, unit, source file and clause)
+- [ ] list each fact you rely on here
+## Final checks on the saved files
+- [ ] every deliverable re-opened with an independent reader and measured
+"""
+CHECKLIST_REMINDER = (
+    "/tmp/checklist.md is still the empty template. Fill it in now from the task and its documents:"
+    " every deliverable, every requirement crossed with the scenarios or entities it applies to,"
+    " and every input fact with its source."
+)
+DEFECT_CHECK = (
+    "The harness probe still reports defects in the saved files (see below). Fix each one, or"
+    " record in your deliverable why it is not a defect, before finishing. "
+)
+# thinking budget for compaction notes, where the notes themselves matter
+NOTES_THINKING_BUDGET = 2000
+# NOTES_WITHOUT_TOOLS=1 sends compaction requests with no tools at all; off by
+# default until an endpoint is shown to accept tool history without tools
+NOTES_WITHOUT_TOOLS = os.environ.get("NOTES_WITHOUT_TOOLS", "") not in ("", "0")
+# a write to one of these is a deliverable save; the first one is probed at once
+DELIVERABLE_SUFFIXES = (".ifc", ".dxf", ".xlsx", ".xlsm", ".csv", ".pdf", ".docx", ".zip")
+MCP_HINT = (
+    "\n\nThis task has its own tools (listed in the system prompt). Before designing, use them to read"
+    " the records they hold, such as messages, logs, databases and documents, and add what governs"
+    " the work to /tmp/checklist.md."
+)
 WRAP_UP_SEC = 900
 WRAP_UP = (
     "About 15 minutes are left. Stop exploring: make sure the best version of every deliverable is saved at its"
@@ -625,6 +666,23 @@ def response_input(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
   return items
 
 
+def notes_from_calls(calls: dict[str, dict[str, Any]]) -> str:
+  """The longest text argument of tool calls in a notes reply.
+
+  Asked for notes, a model may try to save them with write_file instead; the
+  call's content is the notes.
+  """
+  texts = []
+  for call in calls.values():
+    try:
+      args = json.loads(call.get("arguments") or "{}")
+    except ValueError:
+      continue
+    if isinstance(args, dict):
+      texts += [v for v in args.values() if isinstance(v, str)]
+  return max(texts, key=len, default="") if any(len(t) > 200 for t in texts) else ""
+
+
 def chat_usage(usage: Any) -> Any:
   """Returns Responses API `usage` in the shape `record` and `report` read.
 
@@ -918,6 +976,9 @@ class Agent:
     self.notes_failures, self.notes_retry_turn = 0, 0
     # E2: the container's clock at the start, and whether WRAP_UP was sent
     self.start_epoch, self.wrapped_up = 0, False
+    # E2.1: the probe's last run (container clock) and defect count
+    self.last_probe_epoch, self.defects, self.saved_deliverable = 0, 0, False
+    self.no_tools = False  # set while a compaction request goes without tools
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -947,6 +1008,7 @@ class Agent:
     ]
     if VERIFY:
       self.start_epoch = await self.container_time()
+      await self.seed_checklist()
     if RECON:
       await self.recon()
     # head: the text of an answer cut off at the output limit
@@ -992,7 +1054,14 @@ class Agent:
               ),
           })
           continue
-        if visible(reply.text) and self.exit_check_due():
+        due = visible(reply.text) and self.exit_check_due()
+        report, recheck = "", False
+        if due and VERIFY:
+          report = await self.probe(self.start_epoch)
+        elif visible(reply.text) and self.defect_recheck_due():
+          report = await self.probe(self.start_epoch)
+          due = recheck = self.defects > 0
+        if due:
           self.exit_checks += 1
           self.tools_since_check, nudges, head = 0, 0, ""
           self.check_pending = True
@@ -1003,7 +1072,7 @@ class Agent:
           )
           self.messages.append({
               "role": "user",
-              "content": EXIT_CHECK + (await self.probe() if VERIFY else ""),
+              "content": (DEFECT_CHECK if recheck else "") + EXIT_CHECK + report,
           })
           continue
         if visible(reply.text) or nudges >= 2:
@@ -1040,8 +1109,22 @@ class Agent:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
         if VERIFY and left < WRAP_UP_SEC and not self.wrapped_up:
           self.wrapped_up = True
-          self.messages[-1]["content"] += "\n" + WRAP_UP
+          self.messages[-1]["content"] += (
+              "\n" + WRAP_UP + await self.probe(self.start_epoch)
+          )
           await self.session.log("wrap_up sent")
+      first_save = VERIFY and not self.saved_deliverable and any(
+          c["name"] in ("write_file", "edit_file") and isinstance(a, dict)
+          and str(a.get("path", "")).lower().endswith(DELIVERABLE_SUFFIXES)
+          for c, a in zip(reply.calls.values(), arguments))
+      if VERIFY and not self.wrapped_up and (first_save or self.turns % PROBE_EVERY == 0):
+        report = await self.probe(self.last_probe_epoch or self.start_epoch, changed_only=True)
+        self.saved_deliverable |= bool(report)
+        if report:
+          self.messages[-1]["content"] += report
+      if VERIFY and self.turns == CHECKLIST_TURN and await self.checklist_untouched():
+        self.messages[-1]["content"] += "\n" + CHECKLIST_REMINDER
+        await self.session.log("checklist reminder sent")
       if self.prompt_tokens > self.compact_at():
         await self.compact()
 
@@ -1053,24 +1136,71 @@ class Agent:
     except (taskbridge.TaskError, ValueError):
       return 0
 
-  async def probe(self) -> str:
-    """Returns the read-only probe's report on deliverables saved since the start."""
-    if not self.start_epoch:  # unknown start: every input file would count as changed
+  async def probe(self, since: int, changed_only: bool = False) -> str:
+    """Runs the read-only probe on deliverables changed after `since`.
+
+    Records the defect count and the probe's clock. Returns the report to show
+    the model, or "" when the start time is unknown, the probe fails, or
+    `changed_only` is set and no deliverable changed.
+    """
+    if not since:  # unknown start: every input file would count as changed
       return ""
-    command = f"python3 - {self.start_epoch} {TASK_ROOTS} <<'PROBE'\n{PROBE_SCRIPT}\nPROBE"
+    left = self.session.time_left()
+    limit = 180 if left is None else int(min(180, left - self.finish_margin))
+    if limit < 15:  # no time to measure and still finish
+      return ""
+    command = f"python3 - {since} {TASK_ROOTS} <<'PROBE'\n{PROBE_SCRIPT}\nPROBE"
     try:
-      result = await self.session.exec(command, timeout_sec=180)
+      result = await self.session.exec(command, timeout_sec=limit)
     except taskbridge.TaskError as exc:
       await self.session.log(f"probe failed: {str(exc)[:200]}")
       return ""
     output = (result.get("output") or "").strip()
-    await self.session.log(f"probe chars={len(output)}")
-    if not output:
+    stamp = re.match(r"probe_time=(\d+)\n?", output)
+    if stamp:
+      self.last_probe_epoch = int(stamp.group(1))
+      output = output[stamp.end():]
+    found = re.search(r"^defects: (\d+)", output, re.M)
+    self.defects = int(found.group(1)) if found else 0
+    await self.session.log(f"probe chars={len(output)} defects={self.defects}")
+    if not output or (changed_only and output.startswith("no deliverable-format files")):
       return ""
     return (
         "\n\nThe harness measured the saved files (read-only; you cannot change"
         " how these are computed):\n" + clip(output, 8_000)
     )
+
+  def defect_recheck_due(self) -> bool:
+    """Whether a final answer gets another check because defects remain.
+
+    Applies after the usual check was answered, while checks remain and more
+    than WRAP_UP_SEC are left, so a fix is still possible.
+    """
+    if not VERIFY or not self.exit_checks or self.exit_checks >= EXIT_CHECKS:
+      return False
+    left = self.session.time_left()
+    return left is None or left > WRAP_UP_SEC
+
+  async def seed_checklist(self) -> None:
+    """Writes CHECKLIST_SEED to /tmp/checklist.md unless the file exists."""
+    command = (
+        "test -e /tmp/checklist.md || { cat > /tmp/checklist.md <<'SEED'\n"
+        + CHECKLIST_SEED + "SEED\ncp /tmp/checklist.md /tmp/.checklist.seed; }"
+    )
+    try:
+      await self.session.exec(command, timeout_sec=30)
+    except taskbridge.TaskError as exc:
+      await self.session.log(f"checklist seed failed: {str(exc)[:200]}")
+
+  async def checklist_untouched(self) -> bool:
+    """Whether /tmp/checklist.md still equals the seed."""
+    try:
+      result = await self.session.exec(
+          "cmp -s /tmp/checklist.md /tmp/.checklist.seed && echo untouched", timeout_sec=30
+      )
+    except taskbridge.TaskError:
+      return False
+    return "untouched" in (result.get("output") or "")
 
   async def recon(self) -> None:
     """Adds the workspace inventory from RECON_COMMAND to the task message."""
@@ -1086,7 +1216,7 @@ class Agent:
     # in the task message, which compaction keeps
     self.messages[1]["content"] += (
         "\n\nWorkspace inventory, collected by the harness before your first"
-        " turn:\n" + clip(output, 16_000)
+        " turn:\n" + clip(output, 16_000) + (MCP_HINT if VERIFY and self.mcp else "")
     )
     await self.session.log(f"recon ok chars={len(output)}")
 
@@ -1548,8 +1678,7 @@ class Agent:
       stream = await client.chat.completions.create(
           model=MODEL,
           messages=marked(messages),
-          tools=self.tools,
-          tool_choice=tool_choice,
+          **({} if self.no_tools else {"tools": self.tools, "tool_choice": tool_choice}),
           stream=True,
           stream_options={"include_usage": True},
           **self.effort,
@@ -1915,6 +2044,11 @@ class Agent:
       return bool(cuts)
     if not force and self.turns < self.notes_retry_turn:
       return bool(cuts)
+    saved = self.extra_body
+    if VERIFY and saved.get("thinking_token_budget"):  # vLLM only: the notes matter, not their reasoning
+      self.extra_body = {**saved, "thinking_token_budget": min(
+          saved["thinking_token_budget"], NOTES_THINKING_BUDGET)}
+    self.no_tools = VERIFY and NOTES_WITHOUT_TOOLS
     try:
       notes = await self.stream(
           self.messages[:cut]
@@ -1925,11 +2059,13 @@ class Agent:
     except (openai.APIError, StreamCut, asyncio.TimeoutError) as exc:
       await self.notes_failed(f"notes failed ({str(exc)[:200] or 'out of time'})")
       return bool(cuts)
+    finally:
+      self.extra_body, self.no_tools = saved, False
     await self.report(notes)
     if notes.finish is None:
       await self.notes_failed("the notes were cut short, so the turns are kept")
       return bool(cuts)
-    text = visible(notes.text)
+    text = visible(notes.text) or (notes_from_calls(notes.calls) if VERIFY else "")
     if not text:
       out = getattr(notes.usage, "completion_tokens", None)
       await self.notes_failed(
@@ -1966,6 +2102,27 @@ class Agent:
     wait = min(5 * 2 ** (self.notes_failures - 1), 40)
     self.notes_retry_turn = self.turns + wait
     await self.session.log(f"context: {why}; next notes call in {wait} turns")
+    if VERIFY:
+      masked = self.mask_old_results()
+      if masked:
+        await self.session.log(f"context: masked {masked} older tool results")
+
+  def mask_old_results(self, keep: int = 4) -> int:
+    """Trims every tool result but the last `keep` to a short stub.
+
+    The fallback when notes fail, so the context still shrinks.
+    """
+    n = 0
+    for m in [m for m in self.messages if m["role"] == "tool"][:-keep]:
+      if len(m["content"]) > 600:
+        m["content"] = (
+            m["content"][:300] + f"\n[... {len(m['content']) - 300} characters trimmed to"
+            " save context; run the tool again if needed ...]"
+        )
+        n += 1
+    if n:
+      self.prompt_tokens = self.estimate_prompt_tokens()
+    return n
 
   def cut_unread(self) -> bool:
     """Truncates unread tool results as a last resort when context is full.

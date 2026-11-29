@@ -43,6 +43,34 @@ System-prompt rules ask the agent for several things:
 
 A one-time warning arrives with 15 minutes left. Recon and the probe scan the project roots that exist: the workdir, `/filesystem`, `/app/files`, and `/app/output`. Both skip task tool servers, meaning any folder holding `mcp.json`. Recon lists files with `task_scripts/inventory.py`, which summarizes the largest folders only when the list exceeds its budget.
 
+## E2.1 additions
+
+E2.1 extends `VERIFY`. The IFC probe triangulates each model once, in world coordinates. From that pass it reports:
+
+- extents;
+- clashes over 2 mm, using `ifcopenshell.geom.tree` with flow segments and fittings tested against all other solids, and spatial elements and openings excluded;
+- near contacts within 25 mm of a flow segment, which insulation or clearance rules can turn into clashes.
+
+The clash checks are skipped above 3,000 solids, because a search is one C++ call that cannot be interrupted. The probe also flags deliverable scripts in an output folder that are newer than their outputs, and counts ticked and unticked items in `/tmp/checklist.md`. It ends with a `defects: N` total.
+
+The harness runs the probe at four points:
+
+- on the first `write_file` or `edit_file` of a deliverable format;
+- every 15 turns, on files changed since the last run;
+- with the 15-minute warning;
+- at each exit check.
+
+The probe's time limit never runs into the time kept for the final summary. While the probe reports defects and more than 15 minutes remain, an exit check is repeated, up to `EXIT_CHECKS` times.
+
+Recon seeds the checklist, and the agent is reminded once at turn 18 if the file is still the seed. On tasks with their own tools, recon adds a hint to read the records those tools hold before designing.
+
+For compaction:
+
+- Notes requests use a 2,000-token thinking budget.
+- Notes a model tried to save with `write_file` are recovered from the call.
+- When notes still fail, older tool results are trimmed.
+- `NOTES_WITHOUT_TOOLS=1`, which is off by default and untested live, sends notes requests with no tools.
+
 ## Run the E0 pilot
 
 After the offline checks, run the real Qwen pilot with a new run name. The launcher first runs `scripts/preflight.py`, which sends one request with the entry's reasoning settings and stops on a 400, stops when Docker has less memory than a selected task needs, and warns when pypi.org is unreachable for a task image that installs packages. The launcher prepares a checkout of the committed entry under ignored `runs/entries/`, runs `kit check`, then runs the evaluator with a single trial at a time. It writes the evaluator results, a score and usage TSV, and the harness and kit revisions under `runs/<run-name>/`. Use the sibling PLE kit and downloaded dataset as read-only inputs.

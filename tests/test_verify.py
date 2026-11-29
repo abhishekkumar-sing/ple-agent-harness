@@ -1,6 +1,7 @@
 """Offline tests for E2 (VERIFY): probe in the exit check, wrap-up, notes telemetry."""
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
@@ -17,15 +18,28 @@ PROBE = os.path.join(os.path.dirname(__file__), "..", "task_scripts", "probe.py"
 
 class VerifySession(FakeSession):
 
-  def __init__(self, probe_output="sheet 'Cost': 3 formulas, 3 with no cached value"):
+  def __init__(self, probe_output="sheet 'Cost': 3 formulas, 3 with no cached value",
+               checklist="", bash_output=""):
     super().__init__()
     self.commands, self.probe_output = [], probe_output
+    self.checklist, self.bash_output, self.written = checklist, bash_output, {}
+    self.limits = {}
 
   async def exec(self, command, timeout_sec=120):
     self.commands.append(command)
     if command.startswith("date"):
       return {"exit_code": 0, "output": "1700000000\n"}
-    return {"exit_code": 0, "output": self.probe_output}
+    if command.startswith("python3 - "):
+      return {"exit_code": 0, "output": "probe_time=1700000100\n" + self.probe_output}
+    if command.startswith("cmp -s"):
+      return {"exit_code": 0, "output": self.checklist}
+    if command.startswith("test -e"):
+      return {"exit_code": 0, "output": ""}
+    return {"exit_code": 0, "output": self.bash_output}
+
+  async def write_file(self, path, content, append=False):
+    self.written[path] = content
+    return len(content)
 
 
 def run(session, script, left_after=None):
@@ -108,6 +122,125 @@ class VerifyTest(unittest.TestCase):
     self.assertIn("120 reasoning chars", agent.session.logs[-1])
 
 
+class E21Test(unittest.TestCase):
+
+  def test_defects_make_a_final_answer_get_another_check(self):
+    # defects never go away here, so checks repeat up to EXIT_CHECKS, then the answer stands
+    session = VerifySession(probe_output="defects: 2 (IFC clashes over 2 mm: 2)")
+    agent = run(session, [reply("done"), reply(tool="bash"), reply("done again"), reply(tool="bash"),
+                          reply("still done"), reply(tool="bash"), reply("Final summary.")])
+    checks = [m["content"] for m in agent.messages if m["role"] == "user" and serve.EXIT_CHECK in m["content"]]
+    self.assertEqual(len(checks), 3)
+    self.assertTrue(checks[1].startswith(serve.DEFECT_CHECK))
+    self.assertTrue(checks[2].startswith(serve.DEFECT_CHECK))
+    self.assertIn("IFC clashes over 2 mm: 2", checks[1])
+
+  def test_defects_do_not_hold_an_answer_in_the_last_15_minutes(self):
+    session = VerifySession(probe_output="defects: 5")
+    # 14 minutes left after the first reply: the usual check still fires, the defect re-check does not
+    agent = run(session, [reply("done"), reply(tool="bash"), reply("Final summary.")], left_after=840.0)
+    checks = [m for m in agent.messages if m["role"] == "user" and serve.EXIT_CHECK in m["content"]]
+    self.assertEqual(len(checks), 1)
+
+  def test_no_defects_accepts_the_answer(self):
+    session = VerifySession(probe_output="defects: 0")
+    agent = run(session, [reply("done"), reply(tool="bash"), reply("Final summary.")])
+    checks = [m for m in agent.messages if m["role"] == "user" and serve.EXIT_CHECK in m["content"]]
+    self.assertEqual(len(checks), 1)
+
+  def test_probe_runs_every_15_turns_on_changed_files(self):
+    session = VerifySession(probe_output="/app/output/model.ifc (10 bytes)\ndefects: 0")
+    agent = run(session, [reply(tool="bash")] * 16 + [reply("Final summary."), reply(tool="bash"),
+                                                       reply("Final summary.")])
+    tool_results = [m["content"] for m in agent.messages if m["role"] == "tool"]
+    self.assertIn("measured the saved files", tool_results[14])
+    self.assertNotIn("measured the saved files", tool_results[13])
+    periodic = [c for c in session.commands if c.startswith("python3 - 1700000000 ")]
+    self.assertTrue(periodic)  # the first periodic probe looks back to the task start
+
+  def test_unchanged_periodic_probe_adds_nothing(self):
+    session = VerifySession(probe_output="no deliverable-format files changed since the last probe\ndefects: 0")
+    agent = run(session, [reply(tool="bash")] * 16 + [reply("Final summary."), reply(tool="bash"),
+                                                       reply("Final summary.")])
+    self.assertNotIn("measured the saved files", [m["content"] for m in agent.messages if m["role"] == "tool"][14])
+
+  def test_checklist_is_seeded_and_reminded_once(self):
+    session = VerifySession(probe_output="defects: 0", checklist="untouched")
+    agent = run(session, [reply(tool="bash")] * 20 + [reply("Final summary."), reply(tool="bash"),
+                                                       reply("Final summary.")])
+    self.assertTrue(any("cat > /tmp/checklist.md" in c for c in session.commands))
+    tool_results = [m["content"] for m in agent.messages if m["role"] == "tool"]
+    self.assertEqual(sum(serve.CHECKLIST_REMINDER in t for t in tool_results), 1)
+    self.assertIn(serve.CHECKLIST_REMINDER, tool_results[17])
+
+  def test_failed_notes_mask_older_results_and_use_a_small_budget(self):
+    agent = serve.Agent(VerifySession())
+    agent.extra_body = {"thinking_token_budget": 8000}
+    agent.messages = [{"role": "system", "content": "s"}] + [
+        # 12 tool results: none is older than the 12 kept, so the notes call happens
+        {"role": "tool" if n % 2 else "assistant", "tool_call_id": str(n), "content": "z" * 2000}
+        for n in range(1, 25)]
+    budgets = []
+
+    async def stream(messages, tool_choice, reserve, head=None):
+      budgets.append(agent.extra_body.get("thinking_token_budget"))
+      r = serve.Reply()
+      r.text, r.finish = "", "stop"
+      return r
+
+    async def report(r):
+      return None
+
+    agent.stream, agent.report = stream, report
+    with mock.patch.object(serve, "VERIFY", True):
+      asyncio.run(agent.compact())
+    self.assertEqual(budgets, [serve.NOTES_THINKING_BUDGET])
+    self.assertEqual(agent.extra_body["thinking_token_budget"], 8000)  # restored
+    tools = [m for m in agent.messages if m["role"] == "tool"]
+    self.assertTrue(all("trimmed" in m["content"] for m in tools[:-4]))
+    self.assertTrue(all("trimmed" not in m["content"] for m in tools[-4:]))
+
+  def test_first_deliverable_save_is_probed_at_once(self):
+    session = VerifySession(probe_output="/app/output/book.xlsx (10 bytes)\ndefects: 0")
+    save = serve.Reply()
+    save.calls = {"c1": {"id": "c1", "name": "write_file", "extra": {}, "function_extra": {},
+                         "arguments": '{"path": "/app/output/book.xlsx", "content": "x"}'}}
+    save.finish = "tool_calls"
+    agent = run(session, [reply(tool="bash"), save, reply(tool="bash"), reply("Final summary."),
+                          reply(tool="bash"), reply("Final summary.")])
+    tool_results = [m["content"] for m in agent.messages if m["role"] == "tool"]
+    self.assertNotIn("measured the saved files", tool_results[0])
+    self.assertIn("measured the saved files", tool_results[1])
+    self.assertNotIn("measured the saved files", tool_results[2])  # later saves wait for the cadence
+
+  def test_probe_is_skipped_without_time_to_finish(self):
+    session = VerifySession()
+    session.left = 150.0  # under the finish margin plus the 20 s the probe needs
+    agent = serve.Agent(session)
+    agent.finish_margin = 180
+    self.assertEqual(asyncio.run(agent.probe(1700000000)), "")
+    self.assertFalse(any(c.startswith("python3 - ") for c in session.commands))
+
+  def test_notes_are_recovered_from_a_write_file_call(self):
+    notes = "## Task\n" + "detail " * 60
+    calls = {"c1": {"name": "write_file", "arguments": json.dumps({"path": "/tmp/NOTES.md", "content": notes})}}
+    self.assertEqual(serve.notes_from_calls(calls), notes)
+    self.assertEqual(serve.notes_from_calls({"c1": {"name": "bash", "arguments": '{"command": "ls"}'}}), "")
+
+  def test_mcp_tasks_get_the_mcp_hint(self):
+    session = VerifySession()
+    session.exec_output = "## Files"
+    agent = serve.Agent(session)
+    agent.mcp = {"mail__read": (None, {})}
+    agent.messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "task"}]
+    async def exec(command, timeout_sec=120):
+      return {"exit_code": 0, "output": "## Files\n./a.pdf"}
+    session.exec = exec
+    with mock.patch.object(serve, "VERIFY", True):
+      asyncio.run(agent.recon())
+    self.assertIn(serve.MCP_HINT, agent.messages[1]["content"])
+
+
 class ProbeScriptTest(unittest.TestCase):
   """Runs task_scripts/probe.py on files written here, with only the standard library."""
 
@@ -152,6 +285,10 @@ class ProbeScriptTest(unittest.TestCase):
     # a 27 m x 21 m slab: written in mm it measures 27 x 21, written in metres 0.027 x 0.021
     self.assertIn("overall extent in metres (ifcopenshell.geom, SI): 0.027 x 0.021", out)
     self.assertIn("overall extent in metres (ifcopenshell.geom, SI): 27.000 x 21.000", out)
+    # a pipe pierces a beam; a cable tray beside them touches nothing
+    self.assertIn("clashes over 2 mm (flow segments and fittings against all solids): 1", out)
+    self.assertIn("IfcPipeSegment 'CHW-1' x IfcBeam 'B-1'", out)
+    self.assertIn("IFC clashes over 2 mm: 1", out)
 
 
 if __name__ == "__main__":
