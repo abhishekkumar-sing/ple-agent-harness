@@ -1,6 +1,6 @@
 # PLE agent harness
 
-The E0 control uses the official PLE local-model starter at kit revision `5cf736f`. Its agent loop and task bridge are unchanged except for the opt-in `THINKING_TOKEN_BUDGET` setting, which keeps Qwen from spending whole calls on hidden reasoning ([E0 evidence](docs/e0-baseline.md)). The pilot uses the served model ID `Qwen/Qwen3.8-Flash-Next` through a local OpenAI-compatible endpoint.
+The E0 control uses the official PLE local-model starter at kit revision `5cf736f`. `serve.py` is the WebSocket entry point and runs the agent in `harness.py`. Its agent loop and task bridge are unchanged except for the opt-in `THINKING_TOKEN_BUDGET` setting, which keeps Qwen from spending whole calls on hidden reasoning ([E0 evidence](docs/e0-baseline.md)). The pilot uses the served model ID `Qwen/Qwen3.8-Flash-Next` through a local OpenAI-compatible endpoint.
 
 ## Set up the evaluator
 

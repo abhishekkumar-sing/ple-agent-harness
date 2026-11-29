@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 import zipfile
 
-import serve
+import harness as serve
 from test_exit_check import FakeSession, reply
 
 PROBE = os.path.join(os.path.dirname(__file__), "..", "task_scripts", "probe.py")

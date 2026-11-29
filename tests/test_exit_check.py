@@ -7,7 +7,7 @@ import asyncio
 import unittest
 from unittest import mock
 
-import serve
+import harness as serve
 
 
 class FakeSession:

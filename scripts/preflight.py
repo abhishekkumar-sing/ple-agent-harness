@@ -26,7 +26,7 @@ def probe(env: dict[str, str], base_url: str, key: str, model: str) -> str | Non
   # send the effort serve.py would send, including its default when unset
   os.environ.update(MODEL_NAME=model, REASONING_EFFORT=env.get("REASONING_EFFORT", ""))
   sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-  import serve  # pylint: disable=import-outside-toplevel
+  import harness as serve  # pylint: disable=import-outside-toplevel
   options["reasoning_effort"] = serve.EFFORT
   if int(env.get("THINKING_TOKEN_BUDGET") or 0):
     options["extra_body"] = {"thinking_token_budget": int(env["THINKING_TOKEN_BUDGET"])}

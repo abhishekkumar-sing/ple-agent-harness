@@ -3,7 +3,7 @@
 import asyncio
 import unittest
 
-import serve
+import harness as serve
 from test_exit_check import FakeSession
 
 

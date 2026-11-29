@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from unittest import mock
 
-import serve
+import harness as serve
 import taskbridge
 from test_exit_check import FakeSession, reply
 
