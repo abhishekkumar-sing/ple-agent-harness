@@ -312,7 +312,7 @@ class ProbeScriptTest(unittest.TestCase):
   def test_ifc_extents_expose_a_unit_error(self):
     here = os.path.dirname(os.path.abspath(__file__))
     out = subprocess.run(
-        ["docker", "run", "--rm", "--network", "none", "-v", f"{os.path.dirname(PROBE)}:/s:ro",
+        ["docker", "run", "--rm", "--network", "none", "--security-opt", "label=disable", "-v", f"{os.path.dirname(PROBE)}:/s:ro",
          "-v", f"{here}/fixtures:/d:ro", "plebench-warm/data-hall-mep-routing:latest",
          "python3", "/s/probe.py", "0", "/d"], capture_output=True, text=True, check=True).stdout
     # a 27 m x 21 m slab: written in mm it measures 27 x 21, written in metres 0.027 x 0.021
