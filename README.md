@@ -51,7 +51,7 @@ E2.1 extends `VERIFY`. The IFC probe triangulates each model once, in world coor
 - clashes over 2 mm, using `ifcopenshell.geom.tree` with flow segments and fittings tested against all other solids, and spatial elements and openings excluded;
 - near contacts within 25 mm of a flow segment, which insulation or clearance rules can turn into clashes.
 
-The clash checks are skipped above 3,000 solids, because a search is one C++ call that cannot be interrupted. The probe also flags deliverable scripts in an output folder that are newer than their outputs, and counts ticked and unticked items in `/tmp/checklist.md`. It ends with a `defects: N` total.
+The clash checks are skipped above 3,000 solids or 300,000 triangles, because a search is one C++ call that cannot be interrupted. Near contacts are reported for information and never count as defects. The probe also flags deliverable scripts in an output folder that are newer than their outputs, and counts ticked and unticked items in `/tmp/checklist.md`. It ends with a `defects: N` total.
 
 The harness runs the probe at four points:
 

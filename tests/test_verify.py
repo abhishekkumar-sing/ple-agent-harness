@@ -289,6 +289,8 @@ class ProbeScriptTest(unittest.TestCase):
     self.assertIn("clashes over 2 mm (flow segments and fittings against all solids): 1", out)
     self.assertIn("IfcPipeSegment 'CHW-1' x IfcBeam 'B-1'", out)
     self.assertIn("IFC clashes over 2 mm: 1", out)
+    # near contacts are information: they never count as defects
+    self.assertNotIn("within 25 mm", out.split("defects:")[-1])
 
 
 if __name__ == "__main__":

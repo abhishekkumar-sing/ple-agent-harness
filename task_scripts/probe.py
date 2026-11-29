@@ -124,11 +124,13 @@ def ifc(path: str) -> list[str]:
   settings.set("use-world-coords", True)
   it = ifcopenshell.geom.iterator(settings, f, 1)
   tree, lo, hi, by_class, shapes = ifcopenshell.geom.tree(), [float("inf")] * 3, [float("-inf")] * 3, {}, 0
+  triangles = 0
   if it.initialize():  # add_iterator alone leaves the tree empty in 0.8.4
     while True:
       shape = it.get()
       tree.add_element(shape)
       shapes += 1
+      triangles += len(shape.geometry.faces) // 3
       v = shape.geometry.verts
       xs, ys, zs = v[0::3], v[1::3], v[2::3]
       if xs:
@@ -150,7 +152,9 @@ def ifc(path: str) -> list[str]:
     DEFECTS.append(("IFC with no measurable geometry", 1))
   if no_shape:
     out.append("products with no geometry: " + ", ".join(f"{k}={v}" for k, v in sorted(no_shape.items())))
-  if shapes:
+  if triangles > MAX_CLASH_TRIANGLES:
+    out.append(f"clash check skipped: {triangles} triangles is over {MAX_CLASH_TRIANGLES}")
+  elif shapes:
     out += clashes(f, tree)
   return out
 
@@ -160,8 +164,10 @@ def label(el) -> str:
   return f"/{el.ObjectType}" if el.is_a("IfcBuildingElementProxy") and getattr(el, "ObjectType", None) else ""
 
 
-# a clash search is one C++ call that no signal can stop, so size bounds it
+# a clash search is one C++ call that no signal can stop, so size bounds it:
+# the number of solids, and their triangles (curved fittings can be dense)
 MAX_CLASH_SOLIDS = 3000
+MAX_CLASH_TRIANGLES = 300_000
 
 
 def clashes(f, tree) -> list[str]:
