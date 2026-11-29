@@ -85,7 +85,10 @@ def docx(data: bytes) -> list[str]:
 
 def pdf(path: str) -> list[str]:
   try:
-    import fitz
+    try:
+      import pymupdf as fitz  # the current name; "fitz" prints a deprecation notice
+    except ImportError:
+      import fitz
     d = fitz.open(path)
     return [f"{d.page_count} pages, {sum(len(p.get_text()) for p in d)} text characters"]
   except ImportError:
@@ -114,6 +117,10 @@ def ifc(path: str) -> list[str]:
     out.append("no ifcopenshell: extents and clashes not measured")
     return out
   f = ifcopenshell.open(path)
+  kinds = {}
+  for el in f.by_type("IfcProduct"):
+    kinds[el.is_a()] = kinds.get(el.is_a(), 0) + 1
+  out[1] = "entities: " + ", ".join(f"{k}={v}" for k, v in sorted(kinds.items()))  # every product class
   no_shape = {}
   for el in f.by_type("IfcProduct"):
     if not getattr(el, "Representation", None) and (
