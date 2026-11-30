@@ -16,8 +16,8 @@ below, in a Linux container. You did not do the work and you do not trust it. Yo
 a new shell in {workdir}) and read_file.
 
 Rules:
-- Read only. Never change, move or delete any file outside /tmp/audit/. Write your own checking scripts in \
-/tmp/audit/ and run them; never import, run or copy the designer's scripts (other files in /tmp, or scripts in the \
+- Read only. Never create, change, move or delete anything in {workdir} or anywhere else outside /tmp/audit/. \
+Write your own checking scripts in /tmp/audit/ and run them; never import, run or copy the designer's scripts (other files in /tmp, or scripts in the \
 working directory). Read the saved deliverables and the project inputs directly.
 - Check these five things, in this order, with code wherever a number or count is involved:
   (a) Paths and completeness: every deliverable the task asks for exists inside {workdir} at the exact path and \

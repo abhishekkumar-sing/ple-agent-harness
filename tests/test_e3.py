@@ -36,13 +36,14 @@ class WorkdirGuardTest(unittest.TestCase):
       start = time.time() - 5
       touch(f"{fs}/app/files/output/memo.docx")      # inside the workdir: fine
       touch(f"{fs}/app/output/memo.docx")            # the fire-memo mistake
-      touch(f"{fs}/tmp/draft.xlsx")                  # scratch space
+      touch(f"{fs}/tmp/draft.xlsx")                  # scratch space: not a stray root
+      touch(f"{fs}/var/cache/report.pdf")            # a system folder: not a stray root
       touch(f"{fs}/app/tools/mcp.json")
       touch(f"{fs}/app/tools/out/reply.docx")        # a task tool server's own file
       touch(f"{fs}/filesystem/old.pdf")
       os.utime(f"{fs}/filesystem/old.pdf", (start - 100, start - 100))  # an input, untouched
       probe.DEFECTS.clear()
-      lines = probe.strays(fs, f"{fs}/app/files", start)
+      lines = probe.strays([f"{fs}/app", f"{fs}/filesystem", f"{fs}/missing"], f"{fs}/app/files", start)
     self.assertEqual(len(lines), 1)
     self.assertIn("/app/output/memo.docx", lines[0])
     self.assertEqual(probe.DEFECTS, [("deliverable files outside the workdir", 1)])
@@ -99,7 +100,9 @@ class AuditorTest(unittest.TestCase):
     audit = iter(audit_replies)
     streamed = []
 
-    async def complete(**_):
+    async def complete(**kw):
+      if kw.get("messages") is not None:  # the auditor goes through the real request path
+        return await serve.Agent.complete(agent, **kw)
       return next(main)
 
     async def stream(messages, tool_choice, reserve, head=None):

@@ -1226,6 +1226,9 @@ class Agent:
     found = re.search(r"^defects: (\d+)", output, re.M)
     self.defects = int(found.group(1)) if found else 0
     await self.session.log(f"probe chars={len(output)} defects={self.defects}")
+    print(f"harness: probe chars={len(output)} defects={self.defects}"
+          + "".join(f"\nharness:   {l}" for l in output.splitlines() if "outside the workdir" in l or l.startswith("defects:")),
+          file=sys.stderr, flush=True)
     if not output or (changed_only and output.startswith("no deliverable-format files")):
       return ""
     return (
@@ -1316,12 +1319,11 @@ class Agent:
         last = turn == AUDIT_TURNS
         if last:
           messages.append({"role": "user", "content": auditor.VERDICT_NOW})
-        try:
-          reply = await self.stream(messages, "none" if last else "auto", self.finish_margin)
-        except (openai.APIError, StreamCut, asyncio.TimeoutError) as exc:
+        try:  # the main loop's request path: same settings, retries and 400 remedies
+          reply = await self.complete(tool_choice="none" if last else "auto", messages=messages)
+        except (openai.APIError, StreamCut, OutOfTime, asyncio.TimeoutError) as exc:
           await self.session.log(f"audit failed: {str(exc)[:200]}")
           break
-        await self.report(reply)
         if reply.calls and not last:
           messages.append(reply.message())
           for call in reply.calls.values():
@@ -1339,7 +1341,9 @@ class Agent:
         messages.append({"role": "user", "content": auditor.VERDICT_NOW})
     finally:
       self.tools = kept
-    await self.session.log(f"audit n={self.audits} verdict={verdict} turns={turn} defects_chars={len(body)}")
+    line = f"audit n={self.audits} verdict={verdict} turns={turn} defects_chars={len(body)}"
+    await self.session.log(line)
+    print(f"harness: {line}", file=sys.stderr, flush=True)  # serve.log, while the run is live
     return body if verdict == "defects" else ""
 
   def exit_check_due(self) -> bool:
@@ -1510,6 +1514,7 @@ class Agent:
       tool_choice: str = "auto",
       reserve: float | None = None,
       head: str | None = None,
+      messages: list[dict[str, Any]] | None = None,
   ) -> Reply:
     """Streams one model completion with retries and context-limit recovery.
 
@@ -1521,6 +1526,8 @@ class Agent:
       tool_choice: OpenAI `tool_choice` value (`"auto"` or `"none"`).
       reserve: Seconds before the task deadline at which to cut off the call.
       head: Prefix text from a prior length-truncated reply, if continuing.
+      messages: Another conversation to send instead of `self.messages` (the
+        auditor's); its size does not update `prompt_tokens`.
 
     Returns:
       The completed `Reply` object.
@@ -1538,10 +1545,10 @@ class Agent:
     waits = iter(RETRY_WAITS)
     while True:
       try:
-        reply = await self.stream(self.messages, tool_choice, reserve, head)
+        reply = await self.stream(self.messages if messages is None else messages, tool_choice, reserve, head)
         if reply.finish is None:
           raise StreamCut("the stream ended without a finish reason")
-        await self.record(reply)
+        await (self.record(reply) if messages is None else self.report(reply))
         return reply
       except openai.APIStatusError as exc:
         if exc.status_code == 400 and await self.remedy(str(exc)):
