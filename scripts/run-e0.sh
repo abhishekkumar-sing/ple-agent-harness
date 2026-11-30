@@ -61,6 +61,11 @@ if [[ -e "$out" || -e "$entry" ]]; then
   echo "Choose an unused E0 run name: $run_name" >&2
   exit 2
 fi
+# a queued job waits on this PID (scripts/wait-run.sh), not on a pgrep pattern that can match itself;
+# a PID file, not a held flock, because Podman's conmon would inherit the lock descriptor
+mkdir -p runs/.locks
+echo $$ > "runs/.locks/$run_name.pid"
+trap 'rm -f "runs/.locks/$run_name.pid"' EXIT
 
 if ! git diff HEAD --quiet -- || [[ -n "$(git ls-files --others --exclude-standard)" ]]; then
   echo "Commit the E0 entry before running it." >&2
@@ -77,6 +82,9 @@ profile_args=()
 if [[ -f "$env_file" ]]; then profile_args=(--env-file "$env_file"); fi
 profile=$(.venv/bin/python scripts/apply-profile.py "$entry/submission.yaml" "${profile_args[@]}")
 echo "$profile"
+# commit the rewrite in the throwaway clone, so kit check sees a clean entry (no keys go in submission.yaml)
+git -C "$entry" diff --quiet || git -C "$entry" -c user.name=ple-launcher -c user.email=launcher@localhost \
+  commit --quiet -am "Apply the run profile"
 # PLE_TRIALS tasks run at once (default 1); the preflight allows more only for 4 GB tasks
 trials=${PLE_TRIALS:-1}
 preflight=(--tasks "$tasks" --tasks-dir dataset/tasks --model-base-url "$PLE_MODEL_BASE_URL" --trials "$trials")

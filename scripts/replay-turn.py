@@ -38,6 +38,8 @@ def main() -> None:
     parser.add_argument("--notes", action="store_true", help="Send the starter's compaction notes request")
     parser.add_argument("--no-tools", action="store_true",
                         help="Send no tools at all, as NOTES_WITHOUT_TOOLS does for the notes request")
+    parser.add_argument("--raw", action="store_true",
+                        help="Also print the raw content, reasoning and tool-call text")
     parser.add_argument("--steps", type=int, help="Replay only the first N trajectory steps")
     parser.add_argument("--save-reasoning", type=Path, help="Write the streamed reasoning to this file")
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
@@ -65,8 +67,15 @@ def main() -> None:
         for result in (step.get("observation") or {}).get("results", []):
             messages.append({"role": "tool", "tool_call_id": result["source_call_id"],
                              "content": result["content"]})
-    if args.nudge or args.notes:
-        messages.append({"role": "user", "content": serve.SUMMARY_PROMPT if args.notes else args.nudge})
+    if args.notes:
+        # as compact(): old tool results over 600 chars cut to 400, the last KEEP_RECENT_RESULTS kept
+        tools = [m for m in messages if m["role"] == "tool"]
+        for m in tools[:-serve.KEEP_RECENT_RESULTS]:
+            if len(m["content"]) > 600:
+                m["content"] = m["content"][:400] + "\n[... removed to save context; run the tool again if needed ...]"
+        messages.append({"role": "user", "content": serve.SUMMARY_PROMPT + serve.VERIFY_NOTES})
+    elif args.nudge:
+        messages.append({"role": "user", "content": args.nudge})
 
     extra_body: dict = {}
     options: dict = {}
@@ -114,6 +123,13 @@ def main() -> None:
         "reasoning_chars": len(reasoning), "visible_text_chars": len(serve.visible(text)),
         "tool_calls": [(c["name"], c["args"][:150]) for c in calls.values()],
     }, indent=1))
+    if args.raw:
+        print(json.dumps({
+            "finish_reason": finish, "content_chars": len(text),
+            "content_head": text[:800], "content_tail": text[-800:],
+            "reasoning_head": reasoning[:400], "reasoning_tail": reasoning[-800:],
+            "tool_calls_raw": [(c["name"], c["args"][:800]) for c in calls.values()],
+        }, indent=1, ensure_ascii=False))
 
 
 if __name__ == "__main__":
