@@ -35,6 +35,14 @@ probe also runs every 15 turns, exit checks repeat while it finds defects, a
 checklist is seeded, and failed compaction notes fall back to trimming (E2.1).
 `OFFLOAD_OBS` (unset by default) keeps long bash output in files and stubs
 repeated reads of unchanged files (E3.0).
+E3, with `VERIFY`: the probe reads deliverables under the workdir only and flags
+deliverable files written outside it; periodic probes skip unchanged files; an
+empty notes reply is asked once more, then replaced by notes from the saved
+state; a turn that calls tools never becomes the final message, which falls back
+to /tmp/summary.md and the saved deliverables. `NOTES_EXTRA_BODY` (JSON, unset by
+default) replaces the thinking settings of notes calls, for vLLM models only.
+`AUDITS` (default `0`) is how many independent audits (`auditor.py`) a final
+answer can get before it is accepted.
 """
 
 from __future__ import annotations
@@ -46,11 +54,13 @@ import os
 from pathlib import Path
 import posixpath
 import re
+import shlex
 import sys
 import types
 from typing import Any
 
 import openai
+import auditor
 import taskbridge
 
 MODEL = os.environ.get("MODEL_NAME", "")
@@ -91,7 +101,8 @@ EXIT_CHECK = (
 # first model call, and RECON_RULES join the system prompt.
 RECON = os.environ.get("RECON", "") not in ("", "0")
 # the project roots tasks use; recon and the probe scan the ones that exist
-TASK_ROOTS = ". /filesystem /app/files /app/output"
+# where the inventory looks for task inputs; deliverables are found under the workdir only
+RECON_ROOTS = ". /filesystem /app/files"
 RECON_COMMAND = r"""
 echo "## Python modules"
 python3 - <<'PY' 2>/dev/null || echo "python3 not available"
@@ -103,7 +114,7 @@ PY
 echo "## Command-line tools"
 for c in libreoffice soffice ssconvert pdftotext pandoc gmsh freecadcmd IfcConvert; do command -v "$c" >/dev/null && printf '%s ' "$c"; done; echo
 # examples, revisions, then the file list last, so clipping cuts only the list
-python3 - 9000 """ + TASK_ROOTS + """ <<'INVENTORY'
+python3 - 9000 """ + RECON_ROOTS + """ <<'INVENTORY'
 """ + (Path(__file__).parent / "task_scripts" / "inventory.py").read_text() + """
 INVENTORY
 """
@@ -146,7 +157,10 @@ not XLOOKUP, LET or FILTER.
 - Once a deliverable passes your checks, keep a copy before editing it further, and restore the copy if a later \
 edit breaks it.
 - If the task offers its own tools, use them early to read the records they hold (messages, logs, databases, \
-documents), and add what governs the work to your checklist."""
+documents), and add what governs the work to your checklist.
+- Save every deliverable inside your working directory, at the exact path the task names; the graders read \
+nothing outside it. Keep /tmp/summary.md current as deliverables are finished: each deliverable's path, what it \
+holds and the key results. If the run ends early, it becomes your final message."""
 VERIFY_NOTES = " Include the path and state of your checklist."
 # E2.1: the probe also runs every PROBE_EVERY turns on files changed since its
 # last run, and an exit check is repeated while it reports defects and more
@@ -175,6 +189,19 @@ DEFECT_CHECK = (
 )
 # thinking budget for compaction notes, where the notes themselves matter
 NOTES_THINKING_BUDGET = 2000
+# E3: request settings for notes calls only, as JSON, e.g. {"chat_template_kwargs": {"enable_thinking": false}}
+# for a local vLLM Qwen; they replace the thinking budget and reasoning_effort for that call. Unset for
+# hosted models, which refuse vLLM's fields.
+NOTES_EXTRA_BODY = json.loads(os.environ.get("NOTES_EXTRA_BODY") or "{}")
+MIN_NOTES = 50  # visible characters below which a notes reply counts as empty
+# E3: up to AUDITS independent audits (auditor.py) of a final answer that the probe passes, each a clean
+# conversation of at most AUDIT_TURNS turns with read-only tools; only with more than AUDIT_MIN_LEFT seconds
+# left, and an audit stops when fewer than AUDIT_STOP_LEFT remain, leaving the agent time to fix.
+AUDITS = int(os.environ.get("AUDITS") or 0)
+AUDIT_TURNS = 18
+AUDIT_MIN_LEFT = 45 * 60
+AUDIT_STOP_LEFT = 30 * 60
+AUDIT_TOOLS = ("bash", "read_file")
 # NOTES_WITHOUT_TOOLS=1 sends compaction requests with no tools at all; off by
 # default until an endpoint is shown to accept tool history without tools
 NOTES_WITHOUT_TOOLS = os.environ.get("NOTES_WITHOUT_TOOLS", "") not in ("", "0")
@@ -979,6 +1006,9 @@ class Agent:
     self.no_tools = False  # set while a compaction request goes without tools
     # E3.0: by path, the SHA-256 of the last read and the tool message holding it
     self.reads: dict[str, tuple[str, dict[str, Any]]] = {}
+    # E3: whether the model has given a final answer (else final_message is the saved-state fallback)
+    self.answered = False
+    self.audits = 0  # independent audits run
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -1038,8 +1068,8 @@ class Agent:
         # message with null content and no tool calls.
         self.messages.append(reply.message())
       text = visible(head + reply.text)
-      if text:
-        self.session.final_message = text
+      if text and not reply.calls:  # narration beside tool calls is not a summary
+        self.session.final_message, self.answered = text, True
       if not reply.calls:
         if visible(reply.text) and reply.finish == "length":
           # cut off at the output limit: ask for the rest, and reset the
@@ -1075,6 +1105,13 @@ class Agent:
               "content": (DEFECT_CHECK if recheck else "") + EXIT_CHECK + report,
           })
           continue
+        if visible(reply.text) and self.audit_due():
+          found = await self.audit()
+          if found:
+            self.tools_since_check, nudges, head = 0, 0, ""
+            self.messages.append({"role": "user", "content": auditor.FINDINGS.format(
+                n=self.audits, defects=clip(found, 6_000))})
+            continue
         if visible(reply.text) or nudges >= 2:
           if self.exit_checks and visible(reply.text):
             await self.session.log(f"exit_check outcome=accepted_final turn={self.turns}")
@@ -1129,6 +1166,8 @@ class Agent:
         self.saved_deliverable |= bool(report)
         if report:
           self.messages[-1]["content"] += report
+          if not self.answered:  # what the graders get if the run ends before a summary
+            self.session.final_message = await self.saved_summary() or self.session.final_message
       if VERIFY and self.turns == CHECKLIST_TURN and await self.checklist_untouched():
         self.messages[-1]["content"] += "\n" + CHECKLIST_REMINDER
         await self.session.log("checklist reminder sent")
@@ -1169,7 +1208,11 @@ class Agent:
     limit = 180 if left is None else int(min(180, left - self.finish_margin))
     if limit < 15:  # no time to measure and still finish
       return ""
-    command = f"python3 - {since} {TASK_ROOTS} <<'PROBE'\n{PROBE_SCRIPT}\nPROBE"
+    command = (
+        f"python3 - {since} {shlex.quote(self.session.workdir)}"
+        f"{' --changed' if changed_only else ''} --strays {self.start_epoch or since}"
+        f" <<'PROBE'\n{PROBE_SCRIPT}\nPROBE"
+    )
     try:
       result = await self.session.exec(command, timeout_sec=limit)
     except taskbridge.TaskError as exc:
@@ -1240,6 +1283,65 @@ class Agent:
     )
     await self.session.log(f"recon ok chars={len(output)}")
 
+  def audit_due(self) -> bool:
+    """Whether a final answer gets an independent audit before it is accepted."""
+    if not VERIFY or self.audits >= AUDITS or self.defects:
+      return False
+    left = self.session.time_left()
+    return left is None or left > AUDIT_MIN_LEFT
+
+  async def audit(self) -> str:
+    """Runs one independent audit in a clean conversation; returns its blocking defects, or ""."""
+    self.audits += 1
+    names = " -o ".join(f"-iname '*{s}'" for s in DELIVERABLE_SUFFIXES)
+    try:
+      state = (await self.session.exec(
+          "echo '### /tmp/checklist.md'; head -c 8000 /tmp/checklist.md 2>/dev/null; echo;"
+          " echo '### Deliverable-format files saved under the working directory since the start';"
+          f" find {shlex.quote(self.session.workdir)} -newermt @{self.start_epoch or 0} -type f"
+          f" \\( {names} \\) 2>/dev/null | head -100", timeout_sec=60)).get("output") or ""
+    except taskbridge.TaskError as exc:
+      state = f"(could not list them: {str(exc)[:200]})"
+    messages = [
+        {"role": "system", "content": auditor.SYSTEM.format(workdir=self.session.workdir, turns=AUDIT_TURNS)},
+        {"role": "user", "content": auditor.brief(self.messages[1]["content"], state)},
+    ]
+    kept, self.tools = self.tools, [t for t in TOOLS if t["function"]["name"] in AUDIT_TOOLS]
+    verdict, body, turn = "none", "", 0
+    try:
+      for turn in range(1, AUDIT_TURNS + 1):
+        left = self.session.time_left()
+        if left is not None and left < AUDIT_STOP_LEFT:
+          break
+        last = turn == AUDIT_TURNS
+        if last:
+          messages.append({"role": "user", "content": auditor.VERDICT_NOW})
+        try:
+          reply = await self.stream(messages, "none" if last else "auto", self.finish_margin)
+        except (openai.APIError, StreamCut, asyncio.TimeoutError) as exc:
+          await self.session.log(f"audit failed: {str(exc)[:200]}")
+          break
+        await self.report(reply)
+        if reply.calls and not last:
+          messages.append(reply.message())
+          for call in reply.calls.values():
+            args = parse_arguments(call)
+            result = (await self.run_tool(call["name"], args)
+                      if isinstance(args, dict) and call["name"] in AUDIT_TOOLS
+                      else args if isinstance(args, str) else f"{call['name']} is not available to the auditor")
+            messages.append({"role": "tool", "tool_call_id": call["id"], "content": clip(result, 8_000)})
+          continue
+        verdict, body = auditor.parse(visible(reply.text))
+        if verdict != "none" or last:
+          break
+        if reply.text:
+          messages.append(reply.message())
+        messages.append({"role": "user", "content": auditor.VERDICT_NOW})
+    finally:
+      self.tools = kept
+    await self.session.log(f"audit n={self.audits} verdict={verdict} turns={turn} defects_chars={len(body)}")
+    return body if verdict == "defects" else ""
+
   def exit_check_due(self) -> bool:
     """Returns whether a final answer should get EXIT_CHECK instead of ending.
 
@@ -1284,7 +1386,23 @@ class Agent:
       )
     except (CutOff, openai.OpenAIError, OutOfTime):
       text = ""
+    if not text and not self.answered and VERIFY:
+      self.session.final_message = await self.saved_summary() or self.session.final_message
     return text or self.session.final_message
+
+  async def saved_summary(self) -> str:
+    """The run's summary from /tmp/summary.md and the deliverables saved under the workdir."""
+    names = " -o ".join(f"-iname '*{s}'" for s in DELIVERABLE_SUFFIXES)
+    command = (
+        "head -c 8000 /tmp/summary.md 2>/dev/null; echo; echo 'Deliverables saved under the working directory:';"
+        f" find {shlex.quote(self.session.workdir)} -newermt @{self.start_epoch or 0} -type f"
+        f" \\( {names} \\) 2>/dev/null | head -50"
+    )
+    try:
+      result = await self.session.exec(command, timeout_sec=30)
+    except taskbridge.TaskError:
+      return ""
+    return (result.get("output") or "").strip()
 
   async def connect_mcp(self) -> str:
     """Connects to the task's MCP servers and registers their tools.
@@ -1724,7 +1842,7 @@ class Agent:
     try:
       await asyncio.wait_for(read(), None if left is None else left - reserve)
     except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
-      if head is not None:
+      if head is not None and not reply.calls:  # a turn calling tools is not a summary
         self.session.final_message = (
             visible(head + reply.text) or self.session.final_message
         )
@@ -2072,35 +2190,48 @@ class Agent:
       return bool(cuts)
     if not force and self.turns < self.notes_retry_turn:
       return bool(cuts)
-    saved = self.extra_body
-    if VERIFY and saved.get("thinking_token_budget"):  # vLLM only: the notes matter, not their reasoning
+    saved, effort = self.extra_body, self.effort
+    if NOTES_EXTRA_BODY:
+      self.extra_body = {**{k: v for k, v in saved.items() if k != "thinking_token_budget"},
+                         **NOTES_EXTRA_BODY}
+      self.effort = {}
+    elif VERIFY and saved.get("thinking_token_budget"):  # vLLM only: the notes matter, not their reasoning
       self.extra_body = {**saved, "thinking_token_budget": min(
           saved["thinking_token_budget"], NOTES_THINKING_BUDGET)}
     self.no_tools = VERIFY and NOTES_WITHOUT_TOOLS
+    least = MIN_NOTES if VERIFY else 1
     try:
-      notes = await self.stream(
-          self.messages[:cut]
-          + [{"role": "user", "content": SUMMARY_PROMPT + (VERIFY_NOTES if VERIFY else "")}],
-          "none",
-          self.finish_margin,
-      )
-    except (openai.APIError, StreamCut, asyncio.TimeoutError) as exc:
-      await self.notes_failed(f"notes failed ({str(exc)[:200] or 'out of time'})")
-      return bool(cuts)
+      # with VERIFY, an empty reply (a thinking budget spent, then a stop) gets one more try
+      for attempt in range(2 if VERIFY else 1):
+        try:
+          notes = await self.stream(
+              self.messages[:cut]
+              + [{"role": "user", "content": SUMMARY_PROMPT + (VERIFY_NOTES if VERIFY else "")}],
+              "none",
+              self.finish_margin,
+          )
+        except (openai.APIError, StreamCut, asyncio.TimeoutError) as exc:
+          await self.notes_failed(f"notes failed ({str(exc)[:200] or 'out of time'})")
+          return bool(cuts)
+        await self.report(notes)
+        if notes.finish is None:
+          await self.notes_failed("the notes were cut short, so the turns are kept")
+          return bool(cuts)
+        text = visible(notes.text)
+        if len(text) >= least:
+          break
+        out = getattr(notes.usage, "completion_tokens", None)
+        empty = (f"the notes came back empty (finish={notes.finish}, {out} output"
+                 f" tokens, {len(notes.reasoning)} reasoning chars)")
+        if not VERIFY:
+          await self.notes_failed(empty + ", so the turns are kept")
+          return bool(cuts)
+        await self.session.log(f"context: {empty}" + ("; asking once more" if attempt == 0 else ""))
     finally:
-      self.extra_body, self.no_tools = saved, False
-    await self.report(notes)
-    if notes.finish is None:
-      await self.notes_failed("the notes were cut short, so the turns are kept")
-      return bool(cuts)
-    text = visible(notes.text)
-    if not text:
-      out = getattr(notes.usage, "completion_tokens", None)
-      await self.notes_failed(
-          f"the notes came back empty (finish={notes.finish}, {out} output"
-          f" tokens, {len(notes.reasoning)} reasoning chars), so the turns are kept"
-      )
-      return bool(cuts)
+      self.extra_body, self.effort, self.no_tools = saved, effort, False
+    if len(text) < least:
+      text = await self.saved_state_notes()
+      await self.session.log("context: notes written by the harness from the saved state")
     if notes.finish == "length":
       text += "\n[the notes were cut off at the output limit]"
     self.messages = (
@@ -2134,6 +2265,34 @@ class Agent:
       masked = self.mask_old_results()
       if masked:
         await self.session.log(f"context: masked {masked} older tool results")
+
+  async def saved_state_notes(self) -> str:
+    """Notes the harness writes when the model's come back empty twice.
+
+    Keeps the previous notes and adds the checklist, /tmp/summary.md and the
+    files changed since the start, so compaction never loses the saved state.
+    """
+    previous = self.messages[2]["content"] if len(self.messages) > 2 and str(
+        self.messages[2].get("content", "")).startswith("Your notes on the work so far") else ""
+    previous = previous.split(":\n", 1)[-1] if previous else ""
+    files = shlex.quote(self.session.workdir)
+    command = (
+        "echo '## /tmp/checklist.md'; head -c 6000 /tmp/checklist.md 2>/dev/null;"
+        " echo; echo '## /tmp/summary.md'; head -c 4000 /tmp/summary.md 2>/dev/null;"
+        f" echo; echo '## Files changed since the start (workdir and /tmp)';"
+        f" find {files} /tmp -newermt @{self.start_epoch or 0} -type f -not -path '*/.*'"
+        " 2>/dev/null | head -80"
+    )
+    try:
+      state = (await self.session.exec(command, timeout_sec=60)).get("output") or ""
+    except taskbridge.TaskError as exc:
+      state = f"(the saved state could not be read: {str(exc)[:200]})"
+    return (
+        "[Your notes came back empty, so the harness wrote these from the saved"
+        " state. Earlier turns are gone: re-read files before relying on them.]\n"
+        + (f"## Previous notes\n{clip(previous, 12_000)}\n" if previous else "")
+        + clip(state, 12_000)
+    )
 
   def mask_old_results(self, keep: int = 4) -> int:
     """Trims every tool result but the last `keep` to a short stub.

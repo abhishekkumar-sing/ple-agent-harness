@@ -1,19 +1,24 @@
 """Read-only facts about saved deliverables, run by the harness in the task container.
 
-Usage: python3 probe.py SINCE_EPOCH ROOT...
+Usage: python3 probe.py SINCE_EPOCH WORKDIR [--changed] [--strays START_EPOCH]
 
-Reports every deliverable-format file under each ROOT changed after
-SINCE_EPOCH, recursing into .zip archives, plus deliverable scripts newer than
-the outputs beside them and the state of /tmp/checklist.md. The first line is
+Reports every deliverable-format file under WORKDIR changed after SINCE_EPOCH,
+recursing into .zip archives, plus deliverable scripts newer than the outputs
+beside them and the state of /tmp/checklist.md. --changed also skips files whose
+content is the same as at the last --changed run. --strays flags
+deliverable-format files written since START_EPOCH outside WORKDIR (other than
+/tmp and $HOME), which the graders never read. The first line is
 `probe_time=<epoch>`; the last is `defects: N`, a count the harness acts on.
 Uses only the standard library, plus ifcopenshell, ezdxf or PyMuPDF when the
-image has them. It never writes.
+image has them. It writes only its hash record, /tmp/.probe_hashes.json.
 """
 
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import os
 import re
 import sys
@@ -25,6 +30,10 @@ import xml.etree.ElementTree as ET
 
 FORMATS = (".ifc", ".dxf", ".xlsx", ".xlsm", ".csv", ".pdf", ".docx", ".zip")
 CHECKLIST = "/tmp/checklist.md"
+HASHES = "/tmp/.probe_hashes.json"
+# top-level folders of the image and runtime, never a deliverable's place
+SYSTEM_DIRS = {"proc", "sys", "dev", "usr", "lib", "lib32", "lib64", "libx32", "bin", "sbin", "etc", "var",
+               "opt", "run", "tmp", "boot", "root", "logs", "snap", "nix"}
 OUTPUT_DIRS = ("output", "submission", "deliverables")
 # products that are not solids to clash: spaces enclose everything else
 NOT_SOLIDS = ("IfcSpatialElement", "IfcOpeningElement", "IfcAnnotation", "IfcVirtualElement", "IfcGrid", "IfcPort")
@@ -276,31 +285,84 @@ def facts(name: str, path: str | None, data: bytes | None, depth: int = 0) -> li
 
 def main() -> None:
   warnings.simplefilter("ignore")
-  since = float(sys.argv[1])
-  # existing roots, each once, none inside another
-  real = sorted({os.path.realpath(p) for p in sys.argv[2:] if os.path.isdir(p)})
-  dirs = [r for r in real if not any(r != o and r.startswith(o.rstrip("/") + "/") for o in real)]
+  args = sys.argv[1:]
+  changed = "--changed" in args
+  start = float(args[args.index("--strays") + 1]) if "--strays" in args else None
+  since, top = float(args[0]), os.path.realpath(args[1])
   found = []
-  for top in dirs:
-    for root, subdirs, files in os.walk(top):
-      if "mcp.json" in files and root != top:  # a task tool server, not a deliverable
-        subdirs[:] = []
-        continue
-      subdirs[:] = [d for d in subdirs if d not in SKIP_DIRS]
-      for f in files:
-        p = os.path.join(root, f)
-        if f.lower().endswith(FORMATS) and os.path.getmtime(p) > since:
-          found.append(p)
+  for root, subdirs, files in os.walk(top):
+    if "mcp.json" in files and root != top:  # a task tool server, not a deliverable
+      subdirs[:] = []
+      continue
+    subdirs[:] = [d for d in subdirs if d not in SKIP_DIRS]
+    for f in files:
+      p = os.path.join(root, f)
+      if f.lower().endswith(FORMATS) and os.path.getmtime(p) > since:
+        found.append(p)
+  if changed:
+    found = unchanged_skipped(sorted(set(found)))
   print(f"probe_time={int(time.time())}")
   if not found:
     print("no deliverable-format files (.ifc .dxf .xlsx .csv .pdf .docx .zip) changed since the last probe")
   for p in sorted(set(found)):
     print("\n".join(facts(p, p, None)))
-  for line in stale_scripts(dirs, since):
+  for line in stale_scripts([top], since):
     print(line)
+  if start is not None:
+    for line in strays("/", top, start):
+      print(line)
   print(checklist())
-  total = sum(n for _, n in DEFECTS)
-  print(f"defects: {total}" + (" (" + "; ".join(f"{k}: {n}" for k, n in DEFECTS) + ")" if DEFECTS else ""))
+  kinds = {}  # one count per kind, however many sheets or files it came from
+  for k, n in DEFECTS:
+    kinds[k] = kinds.get(k, 0) + n
+  print(f"defects: {sum(kinds.values())}" + (" (" + "; ".join(f"{k}: {n}" for k, n in kinds.items()) + ")" if kinds else ""))
+
+
+def unchanged_skipped(paths: list[str]) -> list[str]:
+  """Drops files whose content matches the last --changed run, and records the new hashes."""
+  try:
+    with open(HASHES) as fh:
+      seen = json.load(fh)
+  except (OSError, ValueError):
+    seen = {}
+  out = []
+  for p in paths:
+    with open(p, "rb") as fh:
+      digest = hashlib.sha256(fh.read()).hexdigest()
+    if seen.get(p) != digest:
+      out.append(p)
+      seen[p] = digest
+  try:
+    with open(HASHES, "w") as fh:
+      json.dump(seen, fh)
+  except OSError:
+    pass
+  return out
+
+
+def strays(fs_root: str, workdir: str, start: float) -> list[str]:
+  """Flags deliverable-format files written since `start` outside `workdir`, /tmp and $HOME."""
+  skip = {os.path.realpath(workdir), os.path.realpath(os.path.expanduser("~"))}
+  found = []
+  for root, subdirs, files in os.walk(fs_root):
+    if "mcp.json" in files:  # a task tool server writes its own files
+      subdirs[:] = []
+      continue
+    subdirs[:] = [d for d in subdirs if d not in SKIP_DIRS
+                  and not (root == fs_root and d in SYSTEM_DIRS)
+                  and os.path.realpath(os.path.join(root, d)) not in skip]
+    for f in files:
+      p = os.path.join(root, f)
+      try:
+        if f.lower().endswith(FORMATS) and os.path.getmtime(p) >= start:
+          found.append(p)
+      except OSError:
+        continue
+  if not found:
+    return []
+  DEFECTS.append(("deliverable files outside the workdir", len(found)))
+  return [f"{p}: written outside the workdir {workdir}, where the graders never look; save it under the"
+          " workdir at the path the task asks for" for p in sorted(found)[:20]]
 
 
 def stale_scripts(dirs: list[str], since: float) -> list[str]:

@@ -173,32 +173,56 @@ class E21Test(unittest.TestCase):
     self.assertEqual(sum(serve.CHECKLIST_REMINDER in t for t in tool_results), 1)
     self.assertIn(serve.CHECKLIST_REMINDER, tool_results[17])
 
-  def test_failed_notes_mask_older_results_and_use_a_small_budget(self):
-    agent = serve.Agent(VerifySession())
-    agent.extra_body = {"thinking_token_budget": 8000}
+  def notes_agent(self, texts, extra_body=None):
+    """An agent with 24 turns whose notes calls return `texts`; records each call's settings."""
+    agent = serve.Agent(VerifySession(bash_output="## /tmp/checklist.md\n- [x] memo saved"))
+    agent.extra_body = extra_body or {"thinking_token_budget": 8000}
     agent.messages = [{"role": "system", "content": "s"}] + [
         # 12 tool results: none is older than the 12 kept, so the notes call happens
         {"role": "tool" if n % 2 else "assistant", "tool_call_id": str(n), "content": "z" * 2000}
         for n in range(1, 25)]
-    budgets = []
+    sent, replies = [], iter(texts)
 
     async def stream(messages, tool_choice, reserve, head=None):
-      budgets.append(agent.extra_body.get("thinking_token_budget"))
+      sent.append((dict(agent.extra_body), dict(agent.effort)))
       r = serve.Reply()
-      r.text, r.finish = "", "stop"
+      r.text, r.finish = next(replies), "stop"
       return r
 
     async def report(r):
       return None
 
     agent.stream, agent.report = stream, report
+    return agent, sent
+
+  def test_empty_notes_are_asked_once_more_then_written_from_the_saved_state(self):
+    agent, sent = self.notes_agent(["", "\n\n"])
+    with mock.patch.object(serve, "VERIFY", True):
+      self.assertTrue(asyncio.run(agent.compact()))
+    self.assertEqual([b.get("thinking_token_budget") for b, _ in sent], [serve.NOTES_THINKING_BUDGET] * 2)
+    self.assertEqual(agent.extra_body["thinking_token_budget"], 8000)  # restored
+    notes = agent.messages[2]["content"]
+    self.assertIn("the harness wrote these from the saved state", notes)
+    self.assertIn("- [x] memo saved", notes)
+    self.assertTrue(any("find /app/files /tmp -newermt" in c for c in agent.session.commands))
+    self.assertIn("context: replaced", agent.session.logs[-1])
+
+  def test_a_retry_that_answers_is_used(self):
+    agent, sent = self.notes_agent(["", "Notes: the memo is saved at output/memo.docx; checklist 3 of 4 ticked."])
     with mock.patch.object(serve, "VERIFY", True):
       asyncio.run(agent.compact())
-    self.assertEqual(budgets, [serve.NOTES_THINKING_BUDGET])
-    self.assertEqual(agent.extra_body["thinking_token_budget"], 8000)  # restored
-    tools = [m for m in agent.messages if m["role"] == "tool"]
-    self.assertTrue(all("trimmed" in m["content"] for m in tools[:-4]))
-    self.assertTrue(all("trimmed" not in m["content"] for m in tools[-4:]))
+    self.assertEqual(len(sent), 2)
+    self.assertIn("output/memo.docx", agent.messages[2]["content"])
+    self.assertNotIn("saved state", agent.messages[2]["content"])
+
+  def test_notes_extra_body_replaces_the_thinking_settings_for_notes_only(self):
+    off = {"chat_template_kwargs": {"enable_thinking": False}}
+    agent, sent = self.notes_agent(["Notes long enough to count as notes for the next turns."])
+    with mock.patch.multiple(serve, VERIFY=True, NOTES_EXTRA_BODY=off):
+      asyncio.run(agent.compact())
+    self.assertEqual(sent, [(off, {})])  # no thinking budget, no reasoning_effort
+    self.assertEqual(agent.extra_body, {"thinking_token_budget": 8000})
+    self.assertEqual(agent.effort, {"reasoning_effort": serve.EFFORT})
 
   def test_first_deliverable_save_is_probed_at_once(self):
     session = VerifySession(probe_output="/app/output/book.xlsx (10 bytes)\ndefects: 0")

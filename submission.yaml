@@ -27,3 +27,5 @@ env:
   RECON: "1"
   VERIFY: "1"
   COMPACT_AT_TOKENS: "90000"
+  OFFLOAD_OBS: "1"
+  AUDITS: "2"
