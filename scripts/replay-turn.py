@@ -88,6 +88,13 @@ def main() -> None:
     if extra_body:
         options["extra_body"] = extra_body
 
+    if args.raw:  # the request as sent, messages summarised
+        print(json.dumps({
+            "model": args.model, "messages": f"{len(messages)} messages, last role {messages[-1]['role']}",
+            "tools": None if args.no_tools else [t["function"]["name"] for t in serve.TOOLS],
+            "tool_choice": None if args.no_tools else ("none" if args.notes else "auto"),
+            "max_completion_tokens": args.max_output, **options,
+        }, indent=1))
     client = openai.OpenAI(base_url=env["PLE_MODEL_BASE_URL"], api_key=env["MODEL_API_KEY"])
     started = time.time()
     stream = client.chat.completions.create(
