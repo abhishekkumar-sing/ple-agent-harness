@@ -1,10 +1,12 @@
-"""E3: prompts and verdict parsing for the independent auditor (L3).
+"""E3/E4: prompts and verdict parsing for the independent auditor (L3).
 
 When the agent tries to finish with no probe defects and time to spare, the
 harness starts a reviewer with a clean conversation: the task, the workspace
 inventory, the checklist and the list of saved deliverables, and read-only
 bash and read_file. It answers AUDIT_PASS or BLOCKING_DEFECTS; the defects go
-back to the agent to fix.
+back to the agent to fix. E4: the brief also carries a script's digest of leads
+(task_scripts/audit_digest.py), and every defect needs a witness: a script
+output, or a quoted source clause beside the conflicting deliverable text.
 """
 
 from __future__ import annotations
@@ -31,32 +33,43 @@ from a label range such as S-1 to S-14), and numbers in memos and reports match 
 measured on the saved files.
   (e) The task's edge and negative rules, line by line: items to flag rather than price, gates that must hold for \
 every scenario or element, rounding and units.
-- A blocking defect is something the task text or a project document makes wrong in a saved deliverable, shown by \
-your own check. Style, wording and preferences are not defects. Report at most 8, most consequential first.
+- The harness digest below lists leads found by a script: classes, superseded revisions, zero-priced rows and the \
+saved files. Start from it instead of rediscovering files, and confirm each lead before reporting it.
+- A blocking defect is something the task text or a project document makes wrong in a saved deliverable. Each one \
+needs a witness, or it is not reported: (i) the output of a script you ran in /tmp/audit/ showing the mismatch, or \
+(ii) a verbatim quote of the governing clause (file and section or line) plus the conflicting deliverable text, \
+both read from disk with grep or Python. Style, wording, preferences and opinions are not defects. If no witness \
+holds, answer AUDIT_PASS. Report at most 8, most consequential first.
 - You have at most {turns} turns. Finish with exactly one of:
 AUDIT_PASS
 or
 BLOCKING_DEFECTS
-1. <file and cell, row or element> | <task line or document and clause> | observed <value> | expected <value>
+1. <file and cell, row or element> | <task line or document and clause> | observed <value> | expected <value> \
+| witness: <script and its output line, or the quoted clause and the deliverable text>
 2. ..."""
 
 VERDICT_NOW = (
     "Stop checking now. Answer with AUDIT_PASS, or BLOCKING_DEFECTS followed by the numbered defects you have"
-    " confirmed (file and cell or element | source | observed | expected). No tool calls."
+    " confirmed, each with its witness (file and cell or element | source | observed | expected | witness)."
+    " No tool calls."
 )
 
 FINDINGS = """An independent reviewer audited your saved deliverables (audit {n}) and reports these blocking \
 defects:
 {defects}
-For each one, check it against the source. Fix the saved files where it is right; where it is wrong, say why with \
-the source. Then update /tmp/checklist.md and /tmp/summary.md, and answer with your final summary."""
+Each comes with a witness: a script output or a quoted source clause. A witnessed finding outweighs the harness \
+probe, which reports file sanity only and reads units its own way; where the task text states a convention, such \
+as units or element classes, the task text governs. For each one, check it against the source. Fix the saved files \
+where it is right; where it is wrong, say why with the source, not with the probe. Then update /tmp/checklist.md and \
+/tmp/summary.md, and answer with your final summary."""
 
 
-def brief(task: str, state: str) -> str:
-  """The auditor's first message: the task with its inventory, then the checklist and saved files."""
+def brief(task: str, state: str, digest: str = "") -> str:
+  """The auditor's first message: the task with its inventory, the checklist and saved files, the digest."""
   return (
       "## The task given to the designer (with the harness's workspace inventory)\n"
       f"{task}\n\n## The designer's checklist and saved deliverables\n{state}"
+      + (f"\n\n## Harness digest (leads from a script, not verdicts)\n{digest}" if digest else "")
   )
 
 

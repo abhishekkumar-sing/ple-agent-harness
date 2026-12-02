@@ -8,7 +8,11 @@ beside them and the state of /tmp/checklist.md. --changed also skips files whose
 content is the same as at the last --changed run. --strays flags
 deliverable-format files written since START_EPOCH under STRAY_ROOTS but outside
 WORKDIR and $HOME, which the graders never read. The first line is
-`probe_time=<epoch>`; the last is `defects: N`, a count the harness acts on.
+`probe_time=<epoch>`; the last is `file_sanity_flags: N`, a count the harness
+acts on. E4: these are file and syntax sanity facts only, NOT the grader: they
+do not check drawing accuracy, unit conventions, connectivity or code rules, and
+where the task text states a convention (units, element classes) the task text
+governs. IFC overlaps are measured and shown but never counted as flags.
 Uses only the standard library, plus ifcopenshell, ezdxf or PyMuPDF when the
 image has them. It writes only its hash record, /tmp/.probe_hashes.json.
 """
@@ -114,11 +118,7 @@ def ifc(path: str) -> list[str]:
   counts = {}
   for name in re.findall(r"^#\d+=\s*(IFC\w+)\(", text, re.M):
     counts[name] = counts.get(name, 0) + 1
-  products = {k: v for k, v in counts.items() if k in (
-      "IFCBUILDING", "IFCBUILDINGSTOREY", "IFCSPACE", "IFCWALL", "IFCSLAB", "IFCCOLUMN", "IFCBEAM",
-      "IFCPIPESEGMENT", "IFCDUCTSEGMENT", "IFCCABLECARRIERSEGMENT", "IFCCABLESEGMENT", "IFCFURNITURE",
-      "IFCFLOWTERMINAL", "IFCBUILDINGELEMENTPROXY", "IFCSITE")}
-  out.append("entities: " + ", ".join(f"{k}={v}" for k, v in sorted(products.items())))
+  out.append("all entity classes: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
   try:
     import ifcopenshell, ifcopenshell.geom
   except ImportError:
@@ -128,7 +128,11 @@ def ifc(path: str) -> list[str]:
   kinds = {}
   for el in f.by_type("IfcProduct"):
     kinds[el.is_a()] = kinds.get(el.is_a(), 0) + 1
-  out[1] = "entities: " + ", ".join(f"{k}={v}" for k, v in sorted(kinds.items()))  # every product class
+  out[1] = "product classes: " + ", ".join(f"{k}={v}" for k, v in sorted(kinds.items()))  # every product class
+  out.append("unit reading: ifcopenshell.geom scales every length, placements included, by the declared project"
+             " unit (SI metres below). If the task states another convention (e.g. placements in metres in a"
+             " millimetre file), the task governs and the extents and overlaps below are not what a grader using"
+             " that convention measures.")
   no_shape = {}
   for el in f.by_type("IfcProduct"):
     if not getattr(el, "Representation", None) and (
@@ -200,7 +204,8 @@ def clashes(f, tree) -> list[str]:
     if a.id() != b.id():
       pairs.setdefault(tuple(sorted((a.id(), b.id()))), (a, b, c))
   scope = "flow segments and fittings against all solids" if flow else "all solids"
-  out = [f"clashes over 2 mm ({scope}, only against what this file models): {len(pairs)}"]
+  out = [f"informational, under the unit reading above (not the grader's clash check, not a flag):"
+         f" self-overlaps over 2 mm ({scope}, only against what this file models): {len(pairs)}"]
   if flow:  # contacts are not clashes, but insulation or clearance rules can make them one
     near = tree.clash_clearance_many(flow, solids, clearance=0.025, check_all=True)
     contacts = {}
@@ -214,7 +219,6 @@ def clashes(f, tree) -> list[str]:
       out.append("within 25 mm of a flow segment or fitting (not clashes; insulation or clearance rules may count"
                  " them): " + ", ".join(f"{k}={len(v)}" for k, v in sorted(contacts.items(), key=lambda x: -len(x[1]))))
   if pairs:
-    DEFECTS.append(("IFC clashes over 2 mm", len(pairs)))
     kinds = {}
     for a, b, _ in pairs.values():
       k = " x ".join(sorted((a.is_a(), b.is_a())))
@@ -314,7 +318,7 @@ def main() -> None:
   kinds = {}  # one count per kind, however many sheets or files it came from
   for k, n in DEFECTS:
     kinds[k] = kinds.get(k, 0) + n
-  print(f"defects: {sum(kinds.values())}" + (" (" + "; ".join(f"{k}: {n}" for k, n in kinds.items()) + ")" if kinds else ""))
+  print(f"file_sanity_flags: {sum(kinds.values())}" + (" (" + "; ".join(f"{k}: {n}" for k, n in kinds.items()) + ")" if kinds else ""))
 
 
 def unchanged_skipped(paths: list[str]) -> list[str]:

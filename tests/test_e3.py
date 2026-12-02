@@ -76,7 +76,7 @@ class ProbeOutputTest(unittest.TestCase):
       out = subprocess.run([sys.executable, PROBE, "0", work], capture_output=True, text=True, check=True,
                            env=env).stdout
     self.assertEqual((len(first), again), (1, []))
-    self.assertIn("defects: 3 (formulas with no cached value: 2; ", out)  # 1 per sheet, one entry
+    self.assertIn("file_sanity_flags: 3 (formulas with no cached value: 2; ", out)  # 1 per sheet, one entry
 
 
 class AuditorTest(unittest.TestCase):
@@ -91,7 +91,7 @@ class AuditorTest(unittest.TestCase):
 
   def audited(self, audit_replies, left=3 * 3600, audits=2):
     """Runs the loop: the agent answers twice (exit check), the auditor replies `audit_replies`."""
-    session = VerifySession(probe_output="defects: 0")
+    session = VerifySession(probe_output="file_sanity_flags: 0")
     session.left = left
     agent = serve.Agent(session)
     # an exit check, tools, an answer (audited), tools after any audit defects, another answer

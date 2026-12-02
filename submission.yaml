@@ -28,4 +28,4 @@ env:
   VERIFY: "1"
   COMPACT_AT_TOKENS: "90000"
   OFFLOAD_OBS: "1"
-  AUDITS: "2"
+  AUDITS: "1"

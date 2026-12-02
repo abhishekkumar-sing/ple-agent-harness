@@ -43,6 +43,14 @@ to /tmp/summary.md and the saved deliverables. `NOTES_EXTRA_BODY` (JSON, unset b
 default) replaces the thinking settings of notes calls, for vLLM models only.
 `AUDITS` (default `0`) is how many independent audits (`auditor.py`) a final
 answer can get before it is accepted.
+E4, with `VERIFY`: the probe's count is `file_sanity_flags` (file and syntax
+sanity, not the grader), it states its IFC unit reading and lists every class,
+and IFC overlaps are shown but never counted. An audit has 12 turns, starts from
+a script's digest of leads (task_scripts/audit_digest.py), reports only
+witnessed defects, and its full text goes to the log and /tmp/audit_report.md.
+Every compaction re-sends the standing rules and /tmp/checklist.md, empty notes
+are logged raw, and a stray `<think>` counts as text when notes run without
+thinking.
 """
 
 from __future__ import annotations
@@ -129,6 +137,7 @@ file with it."""
 # loop warns WRAP_UP_SEC before the deadline.
 VERIFY = os.environ.get("VERIFY", "") not in ("", "0")
 PROBE_SCRIPT = (Path(__file__).parent / "task_scripts" / "probe.py").read_text()
+DIGEST_SCRIPT = (Path(__file__).parent / "task_scripts" / "audit_digest.py").read_text()
 VERIFY_RULES = """
 - Keep a checklist in /tmp/checklist.md from early on, outside the deliverable folders: every requirement (document \
 and clause) crossed with each scenario or entity it applies to, every required table row or register id, and every \
@@ -184,7 +193,7 @@ CHECKLIST_REMINDER = (
     " and every input fact with its source."
 )
 DEFECT_CHECK = (
-    "The harness probe still reports defects in the saved files (see below). Fix each one, or"
+    "The harness probe still reports file sanity flags in the saved files (see below). Fix each one, or"
     " record in your deliverable why it is not a defect, before finishing. "
 )
 # thinking budget for compaction notes, where the notes themselves matter
@@ -194,11 +203,20 @@ NOTES_THINKING_BUDGET = 2000
 # hosted models, which refuse vLLM's fields.
 NOTES_EXTRA_BODY = json.loads(os.environ.get("NOTES_EXTRA_BODY") or "{}")
 MIN_NOTES = 50  # visible characters below which a notes reply counts as empty
+# E4: added after every compaction's notes, with the current /tmp/checklist.md, so notes cannot drop them
+PINNED_RULES = (
+    "Standing rules (re-sent by the harness after every compaction):\n"
+    "- Save every deliverable inside the working directory {workdir}, at the exact path and format the task names.\n"
+    "- The task text and its project documents govern: units, element classes, revisions, formats. Cite only the"
+    " current revision of each document.\n"
+    "- The harness probe reports file sanity only, not the grader; a witnessed audit finding outweighs it.\n"
+    "- Keep /tmp/checklist.md and /tmp/summary.md current; tick an item only after checking the saved file."
+)
 # E3: up to AUDITS independent audits (auditor.py) of a final answer that the probe passes, each a clean
 # conversation of at most AUDIT_TURNS turns with read-only tools; only with more than AUDIT_MIN_LEFT seconds
 # left, and an audit stops when fewer than AUDIT_STOP_LEFT remain, leaving the agent time to fix.
 AUDITS = int(os.environ.get("AUDITS") or 0)
-AUDIT_TURNS = 18
+AUDIT_TURNS = 12  # E4: was 18; every E3 audit used all 18 turns
 AUDIT_MIN_LEFT = 45 * 60
 AUDIT_STOP_LEFT = 30 * 60
 AUDIT_TOOLS = ("bash", "read_file")
@@ -495,16 +513,19 @@ def unique_name(name: str, taken: Any) -> str:
   return candidate
 
 
-def visible(text: str) -> str:
+def visible(text: str, open_think: bool = True) -> str:
   """Strips `<think>...</think>` reasoning blocks from `text`.
 
   Args:
     text: Assistant response content string.
+    open_think: Also strip an unclosed `<think>` to the end. False when thinking
+      is off: then a stray `<think>` is the model's text, not reasoning (E4).
 
   Returns:
     The trimmed response text with inline `<think>` blocks removed.
   """
-  return re.sub(r"<think>.*?(</think>|$)", "", text or "", flags=re.S).strip()
+  end = "(</think>|$)" if open_think else "</think>"
+  return re.sub(rf"<think>.*?{end}", "", text or "", flags=re.S).strip()
 
 
 def extra_fields(part: Any, known: set[str]) -> dict[str, Any]:
@@ -1223,17 +1244,18 @@ class Agent:
     if stamp:
       self.last_probe_epoch = int(stamp.group(1))
       output = output[stamp.end():]
-    found = re.search(r"^defects: (\d+)", output, re.M)
+    found = re.search(r"^file_sanity_flags: (\d+)", output, re.M)
     self.defects = int(found.group(1)) if found else 0
     await self.session.log(f"probe chars={len(output)} defects={self.defects}")
     print(f"harness: probe chars={len(output)} defects={self.defects}"
-          + "".join(f"\nharness:   {l}" for l in output.splitlines() if "outside the workdir" in l or l.startswith("defects:")),
+          + "".join(f"\nharness:   {l}" for l in output.splitlines() if "outside the workdir" in l or l.startswith("file_sanity_flags:")),
           file=sys.stderr, flush=True)
     if not output or (changed_only and output.startswith("no deliverable-format files")):
       return ""
     return (
-        "\n\nThe harness measured the saved files (read-only; you cannot change"
-        " how these are computed):\n" + clip(output, 8_000)
+        "\n\nThe harness measured the saved files (read-only file and syntax sanity facts, not the grader;"
+        " where the task text states a convention, such as units or element classes, the task text"
+        " governs):\n" + clip(output, 8_000)
     )
 
   def defect_recheck_due(self) -> bool:
@@ -1305,12 +1327,13 @@ class Agent:
           f" \\( {names} \\) 2>/dev/null | head -100", timeout_sec=60)).get("output") or ""
     except taskbridge.TaskError as exc:
       state = f"(could not list them: {str(exc)[:200]})"
+    digest = await self.audit_digest()
     messages = [
         {"role": "system", "content": auditor.SYSTEM.format(workdir=self.session.workdir, turns=AUDIT_TURNS)},
-        {"role": "user", "content": auditor.brief(self.messages[1]["content"], state)},
+        {"role": "user", "content": auditor.brief(self.messages[1]["content"], state, digest)},
     ]
     kept, self.tools = self.tools, [t for t in TOOLS if t["function"]["name"] in AUDIT_TOOLS]
-    verdict, body, turn = "none", "", 0
+    verdict, body, turn, final = "none", "", 0, ""
     try:
       for turn in range(1, AUDIT_TURNS + 1):
         left = self.session.time_left()
@@ -1333,7 +1356,8 @@ class Agent:
                       else args if isinstance(args, str) else f"{call['name']} is not available to the auditor")
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": clip(result, 8_000)})
           continue
-        verdict, body = auditor.parse(visible(reply.text))
+        final = visible(reply.text)
+        verdict, body = auditor.parse(final)
         if verdict != "none" or last:
           break
         if reply.text:
@@ -1344,7 +1368,31 @@ class Agent:
     line = f"audit n={self.audits} verdict={verdict} turns={turn} defects_chars={len(body)}"
     await self.session.log(line)
     print(f"harness: {line}", file=sys.stderr, flush=True)  # serve.log, while the run is live
+    if final:  # E4: the auditor's full verdict text, for review after the run
+      await self.session.log(f"audit n={self.audits} text:\n{final}")
+      print(f"harness: audit n={self.audits} text:\n{final}", file=sys.stderr, flush=True)
+      try:
+        await self.session.exec(
+            f"cat >> /tmp/audit_report.md <<'AUDIT_EOF'\n## Audit {self.audits}: {verdict}\n{final}\nAUDIT_EOF",
+            timeout_sec=30)
+      except taskbridge.TaskError:
+        pass
     return body if verdict == "defects" else ""
+
+  async def audit_digest(self) -> str:
+    """Runs audit_digest.py in the container: leads for the auditor's first turn, or "" when it fails."""
+    named = sorted(set(re.findall(r"\bIfc[A-Z][A-Za-z]+", self.messages[1]["content"])))
+    command = (
+        f"python3 - {shlex.quote(self.session.workdir)} {self.start_epoch or 0}"
+        f" {' '.join(shlex.quote(n) for n in named)} <<'DIGEST'\n{DIGEST_SCRIPT}\nDIGEST"
+    )
+    try:
+      output = ((await self.session.exec(command, timeout_sec=120)).get("output") or "").strip()
+    except taskbridge.TaskError as exc:
+      await self.session.log(f"audit digest failed: {str(exc)[:200]}")
+      return ""
+    await self.session.log(f"audit digest chars={len(output)}")
+    return clip(output, 8_000)
 
   def exit_check_due(self) -> bool:
     """Returns whether a final answer should get EXIT_CHECK instead of ending.
@@ -2207,6 +2255,7 @@ class Agent:
           saved["thinking_token_budget"], NOTES_THINKING_BUDGET)}
     self.no_tools = VERIFY and NOTES_WITHOUT_TOOLS
     least = MIN_NOTES if VERIFY else 1
+    open_think = NOTES_EXTRA_BODY.get("chat_template_kwargs", {}).get("enable_thinking") is not False
     try:
       # with VERIFY, an empty reply (a thinking budget spent, then a stop) gets one more try
       for attempt in range(2 if VERIFY else 1):
@@ -2224,19 +2273,23 @@ class Agent:
         if notes.finish is None:
           await self.notes_failed("the notes were cut short, so the turns are kept")
           return bool(cuts)
-        text = visible(notes.text)
+        text = visible(notes.text, open_think)
         if len(text) >= least:
           break
         out = getattr(notes.usage, "completion_tokens", None)
+        # E4: the raw reply too, to tell a stray <think> from a tool call or nothing at all
         empty = (f"the notes came back empty (finish={notes.finish}, {out} output"
-                 f" tokens, {len(notes.reasoning)} reasoning chars)")
+                 f" tokens, {len(notes.reasoning)} reasoning chars; content[:500]={notes.text[:500]!r},"
+                 f" tool_calls={[(c.get('name'), str(c.get('arguments', ''))[:200]) for c in notes.calls.values()]!r})")
+        print(f"harness: context: {empty}", file=sys.stderr, flush=True)
         if not VERIFY:
           await self.notes_failed(empty + ", so the turns are kept")
           return bool(cuts)
         await self.session.log(f"context: {empty}" + ("; asking once more" if attempt == 0 else ""))
     finally:
       self.extra_body, self.effort, self.no_tools = saved, effort, False
-    if len(text) < least:
+    fallback = len(text) < least
+    if fallback:
       text = await self.saved_state_notes()
       await self.session.log("context: notes written by the harness from the saved state")
     if notes.finish == "length":
@@ -2248,7 +2301,7 @@ class Agent:
             "content": (
                 "Your notes on the work so far (earlier "
                 "turns were removed to save context):\n"
-                + text
+                + text + (("\n\n" + await self.pinned(checklist=not fallback)) if VERIFY else "")
             ),
         }]
         + self.messages[cut:]
@@ -2257,6 +2310,17 @@ class Agent:
     await self.session.log(f"context: replaced {cut - 2} messages with notes")
     self.prompt_tokens = self.estimate_prompt_tokens()
     return True
+
+  async def pinned(self, checklist: bool = True) -> str:
+    """PINNED_RULES, plus the current /tmp/checklist.md unless the notes already carry it."""
+    rules = PINNED_RULES.format(workdir=self.session.workdir)
+    if not checklist:
+      return rules
+    try:
+      state = (await self.session.exec("head -c 6000 /tmp/checklist.md 2>/dev/null", timeout_sec=30)).get("output") or ""
+    except taskbridge.TaskError:
+      state = ""
+    return rules + (f"\n\n## /tmp/checklist.md (current)\n{state.strip()}" if state.strip() else "")
 
   async def notes_failed(self, why: str) -> None:
     """Logs a failed notes call and waits longer before the next one.
@@ -2281,7 +2345,7 @@ class Agent:
     """
     previous = self.messages[2]["content"] if len(self.messages) > 2 and str(
         self.messages[2].get("content", "")).startswith("Your notes on the work so far") else ""
-    previous = previous.split(":\n", 1)[-1] if previous else ""
+    previous = previous.split(":\n", 1)[-1].split("\n\nStanding rules (re-sent", 1)[0] if previous else ""
     files = shlex.quote(self.session.workdir)
     command = (
         "echo '## /tmp/checklist.md'; head -c 6000 /tmp/checklist.md 2>/dev/null;"

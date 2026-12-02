@@ -51,7 +51,7 @@ E2.1 extends `VERIFY`. The IFC probe triangulates each model once, in world coor
 - clashes over 2 mm, using `ifcopenshell.geom.tree` with flow segments and fittings tested against all other solids, and spatial elements and openings excluded;
 - near contacts within 25 mm of a flow segment, which insulation or clearance rules can turn into clashes.
 
-The clash checks are skipped above 3,000 solids or 300,000 triangles, because a search is one C++ call that cannot be interrupted. Near contacts are reported for information and never count as defects. The probe also flags deliverable scripts in an output folder that are newer than their outputs, and counts ticked and unticked items in `/tmp/checklist.md`. It ends with a `defects: N` total.
+The clash checks are skipped above 3,000 solids or 300,000 triangles, because a search is one C++ call that cannot be interrupted. Near contacts are reported for information and never count as defects. The probe also flags deliverable scripts in an output folder that are newer than their outputs, and counts ticked and unticked items in `/tmp/checklist.md`. It ends with a `file_sanity_flags: N` total (named `defects: N` before E4).
 
 The harness runs the probe at four points:
 
@@ -76,6 +76,20 @@ For compaction:
 `OFFLOAD_OBS=1`, which is off by default so that E2.1 comparisons stay clean, adds two token guards. Bash output over 4,000 characters is saved to `/tmp/obs_*.txt` in the task container, and the model sees its first and last 1,500 characters and the path. A read is replaced by a short note only when its SHA-256 equals the last read of that path and the earlier tool message still starts with exactly that content. An edited, truncated, trimmed or compacted file is read in full.
 
 `PLE_TRIALS=N` runs N tasks at once. The preflight allows more than one only when every selected task needs 4,096 MB or less, checks that the N largest fit in Docker's memory together, and warns when `param-dap` containers are running.
+
+## E4 probe, audit and compaction changes
+
+E4 acts on the E3 post-mortem. In mechanical, the agent rejected a correct audit finding (the task wants placement translations in metres in a millimetre file) by citing the probe's all-SI reading. Now:
+
+- **Probe.** The total is `file_sanity_flags`: file and syntax sanity only, not the grader. The IFC section states its unit reading, says that the task text overrides it, and lists every product class. IFC overlaps are still shown but never counted.
+- **Audit.** `AUDITS=1`, and an audit has 12 turns. Before the first turn, `task_scripts/audit_digest.py` runs in the container and adds leads to the brief:
+  - (a) IFC classes named in the task, against the classes and example element names in the saved files;
+  - (b) superseded inputs (marked in their path, or a lower revision of a document that exists at a higher one), and deliverable lines that mention them;
+  - (c) rows with a quantity but zero labour, or zero in every cost cell;
+  - (d) every saved file, `.zip` members included, with its sheets and tables.
+
+  Every reported defect needs a witness: a script output, or a quoted source clause next to the conflicting deliverable text. The full audit text goes to the log and to `/tmp/audit_report.md`. The findings message tells the agent that a witnessed finding outweighs the probe.
+- **Compaction.** Every compaction appends the standing rules and the current `/tmp/checklist.md` to the notes. An empty notes reply is logged with its raw content and any tool calls. When notes run without thinking, an unclosed `<think>` counts as text. The Qwen profiles compact at 95,000 tokens, down from 170,000.
 
 ## Run the E0 pilot
 

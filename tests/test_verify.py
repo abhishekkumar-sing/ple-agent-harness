@@ -126,30 +126,30 @@ class E21Test(unittest.TestCase):
 
   def test_defects_make_a_final_answer_get_another_check(self):
     # defects never go away here, so checks repeat up to EXIT_CHECKS, then the answer stands
-    session = VerifySession(probe_output="defects: 2 (IFC clashes over 2 mm: 2)")
+    session = VerifySession(probe_output="file_sanity_flags: 2 (formulas with no cached value: 2)")
     agent = run(session, [reply("done"), reply(tool="bash"), reply("done again"), reply(tool="bash"),
                           reply("still done"), reply(tool="bash"), reply("Final summary.")])
     checks = [m["content"] for m in agent.messages if m["role"] == "user" and serve.EXIT_CHECK in m["content"]]
     self.assertEqual(len(checks), 3)
     self.assertTrue(checks[1].startswith(serve.DEFECT_CHECK))
     self.assertTrue(checks[2].startswith(serve.DEFECT_CHECK))
-    self.assertIn("IFC clashes over 2 mm: 2", checks[1])
+    self.assertIn("formulas with no cached value: 2", checks[1])
 
   def test_defects_do_not_hold_an_answer_in_the_last_15_minutes(self):
-    session = VerifySession(probe_output="defects: 5")
+    session = VerifySession(probe_output="file_sanity_flags: 5")
     # 14 minutes left after the first reply: the usual check still fires, the defect re-check does not
     agent = run(session, [reply("done"), reply(tool="bash"), reply("Final summary.")], left_after=840.0)
     checks = [m for m in agent.messages if m["role"] == "user" and serve.EXIT_CHECK in m["content"]]
     self.assertEqual(len(checks), 1)
 
   def test_no_defects_accepts_the_answer(self):
-    session = VerifySession(probe_output="defects: 0")
+    session = VerifySession(probe_output="file_sanity_flags: 0")
     agent = run(session, [reply("done"), reply(tool="bash"), reply("Final summary.")])
     checks = [m for m in agent.messages if m["role"] == "user" and serve.EXIT_CHECK in m["content"]]
     self.assertEqual(len(checks), 1)
 
   def test_probe_runs_every_15_turns_on_changed_files(self):
-    session = VerifySession(probe_output="/app/output/model.ifc (10 bytes)\ndefects: 0")
+    session = VerifySession(probe_output="/app/output/model.ifc (10 bytes)\nfile_sanity_flags: 0")
     agent = run(session, [reply(tool="bash")] * 16 + [reply("Final summary."), reply(tool="bash"),
                                                        reply("Final summary.")])
     tool_results = [m["content"] for m in agent.messages if m["role"] == "tool"]
@@ -159,13 +159,13 @@ class E21Test(unittest.TestCase):
     self.assertTrue(periodic)  # the first periodic probe looks back to the task start
 
   def test_unchanged_periodic_probe_adds_nothing(self):
-    session = VerifySession(probe_output="no deliverable-format files changed since the last probe\ndefects: 0")
+    session = VerifySession(probe_output="no deliverable-format files changed since the last probe\nfile_sanity_flags: 0")
     agent = run(session, [reply(tool="bash")] * 16 + [reply("Final summary."), reply(tool="bash"),
                                                        reply("Final summary.")])
     self.assertNotIn("measured the saved files", [m["content"] for m in agent.messages if m["role"] == "tool"][14])
 
   def test_checklist_is_seeded_and_reminded_once(self):
-    session = VerifySession(probe_output="defects: 0", checklist="untouched")
+    session = VerifySession(probe_output="file_sanity_flags: 0", checklist="untouched")
     agent = run(session, [reply(tool="bash")] * 20 + [reply("Final summary."), reply(tool="bash"),
                                                        reply("Final summary.")])
     self.assertTrue(any("cat > /tmp/checklist.md" in c for c in session.commands))
@@ -225,7 +225,7 @@ class E21Test(unittest.TestCase):
     self.assertEqual(agent.effort, {"reasoning_effort": serve.EFFORT})
 
   def test_first_deliverable_save_is_probed_at_once(self):
-    session = VerifySession(probe_output="/app/output/book.xlsx (10 bytes)\ndefects: 0")
+    session = VerifySession(probe_output="/app/output/book.xlsx (10 bytes)\nfile_sanity_flags: 0")
     save = serve.Reply()
     save.calls = {"c1": {"id": "c1", "name": "write_file", "extra": {}, "function_extra": {},
                          "arguments": '{"path": "/app/output/book.xlsx", "content": "x"}'}}
@@ -337,11 +337,14 @@ class ProbeScriptTest(unittest.TestCase):
     self.assertIn("overall extent in metres (ifcopenshell.geom, SI): 0.027 x 0.021", out)
     self.assertIn("overall extent in metres (ifcopenshell.geom, SI): 27.000 x 21.000", out)
     # a pipe pierces a beam; a cable tray beside them touches nothing
-    self.assertIn("clashes over 2 mm (flow segments and fittings against all solids, only against what this file models): 1", out)
+    # E4: overlaps are shown under a stated unit reading, never counted as flags
+    self.assertIn("self-overlaps over 2 mm (flow segments and fittings against all solids, only against what this"
+                  " file models): 1", out)
+    self.assertIn("not the grader's clash check, not a flag", out)
     self.assertIn("IfcPipeSegment 'CHW-1' x IfcBeam 'B-1'", out)
-    self.assertIn("IFC clashes over 2 mm: 1", out)
-    # near contacts are information: they never count as defects
-    self.assertNotIn("within 25 mm", out.split("defects:")[-1])
+    self.assertIn("unit reading: ifcopenshell.geom scales every length", out)
+    self.assertIn("product classes: IfcBeam=1, IfcCableCarrierSegment=1, IfcPipeSegment=1", out)
+    self.assertIn("file_sanity_flags: 1 (missing checklist: 1)", out)
 
 
 if __name__ == "__main__":
