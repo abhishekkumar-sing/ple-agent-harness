@@ -186,16 +186,20 @@ def ifc(path: str) -> list[str]:
         box = (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs))
         lo = [min(a, b) for a, b in zip(lo, box[0])]
         hi = [max(a, b) for a, b in zip(hi, box[1])]
-        kind = f.by_id(shape.id).is_a()
-        c = by_class.setdefault(kind, [0, 0.0])
+        el = f.by_id(shape.id)
+        c = by_class.setdefault(el.is_a(), [0, 0.0, float("inf"), ""])
         c[0] += 1
         c[1] = max(c[1], max(b - a for a, b in zip(*box)))
+        if box[0][2] < c[2]:  # E4.2: the lowest underside, for clear-height and headroom rules
+          c[2], c[3] = box[0][2], el.Name or el.GlobalId
       if not it.next():
         break
   if lo[0] != float("inf"):
     out.append("overall extent in metres (ifcopenshell.geom, SI): " + " x ".join(f"{b - a:.3f}" for a, b in zip(lo, hi)))
     out.append("largest dimension by class in metres: " + ", ".join(
-        f"{k}={s:.3f} (n={n})" for k, (n, s) in sorted(by_class.items())))
+        f"{k}={s:.3f} (n={n})" for k, (n, s, _, _) in sorted(by_class.items())))
+    out.append("lowest underside by class, world z in metres (check clear-height and headroom rules against it): "
+               + ", ".join(f"{k}={z:.3f} ({name!r})" for k, (_, _, z, name) in sorted(by_class.items())))
   else:
     out.append("NO element has measurable geometry")
     DEFECTS.append(("IFC with no measurable geometry", 1))

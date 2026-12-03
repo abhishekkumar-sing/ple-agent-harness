@@ -57,11 +57,19 @@ STEP framing as text, runs ifcopenshell.validate where it is installed, and
 counts clashes over 2 mm in the declared units again. An audit has 16 turns in
 two phases: sources only, writing /tmp/audit/expected.md, then the designer's
 files, every expected item VERIFIED or BLOCKING_DEFECT.
+
+E4.2: the auditor is nudged to save expected.md on its last phase A turn, keeps
+8 to 12 items, and a defect aimed only at the designer's /tmp notes is dropped.
+Partial streamed text no longer replaces a saved final-message fallback, and a
+notes reply under 80 characters counts as empty. Profile-scoped settings for
+hosted models: STRIP_REASONING_CONTENT, COMPACT_MODE=summarize and
+VISION_READ_FILE. The probe reports each IFC class's lowest underside.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -208,7 +216,7 @@ NOTES_THINKING_BUDGET = 2000
 # for a local vLLM Qwen; they replace the thinking budget and reasoning_effort for that call. Unset for
 # hosted models, which refuse vLLM's fields.
 NOTES_EXTRA_BODY = json.loads(os.environ.get("NOTES_EXTRA_BODY") or "{}")
-MIN_NOTES = 50  # visible characters below which a notes reply counts as empty
+MIN_NOTES = 80  # visible characters below which a notes reply counts as empty (E4.1 Qwen answered just "notes")
 # E4: added after every compaction's notes, with the current /tmp/checklist.md, so notes cannot drop them
 PINNED_RULES = (
     "Standing rules (re-sent by the harness after every compaction):\n"
@@ -232,6 +240,20 @@ AUDIT_TOOLS = ("bash", "read_file")
 # NOTES_WITHOUT_TOOLS=1 sends compaction requests with no tools at all; off by
 # default until an endpoint is shown to accept tool history without tools
 NOTES_WITHOUT_TOOLS = os.environ.get("NOTES_WITHOUT_TOOLS", "") not in ("", "0")
+# E4.2, profile-scoped settings for hosted models:
+# STRIP_REASONING_CONTENT=1 drops reasoning_content from the assistant turns sent back, for endpoints that
+# refuse it; provider fields (Gemini's extra_content thought signature) still go back unchanged.
+STRIP_REASONING_CONTENT = os.environ.get("STRIP_REASONING_CONTENT", "") not in ("", "0")
+# COMPACT_MODE=summarize: compaction always replaces older turns with notes and never trims old tool results
+# in place, so the prompt prefix an endpoint caches stays unchanged between compactions.
+COMPACT_MODE = os.environ.get("COMPACT_MODE", "trim")
+# VISION_READ_FILE=1: read_file on an image answers with a short note in the tool result and attaches the
+# image in a user message (image_url is refused in tool messages). Only for vision models.
+VISION_READ_FILE = os.environ.get("VISION_READ_FILE", "") not in ("", "0")
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+               ".webp": "image/webp"}
+IMAGE_MAX_BYTES = 2_000_000
+IMAGE_TOKENS = 1_500  # rough prompt cost of one attached image, for the context estimate
 # a write to one of these is a deliverable save; the first one is probed at once
 DELIVERABLE_SUFFIXES = (".ifc", ".dxf", ".xlsx", ".xlsm", ".csv", ".pdf", ".docx", ".zip")
 MCP_HINT = (
@@ -350,8 +372,9 @@ to run it.
 {catalog}"""
 
 # "Write notes" alone led Qwen to call write_file; with tools refused, its reply came back empty.
-SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Answer with notes, as \
-the text of this reply (do not call a tool or write a file), that let you continue without them: what the task requires (each governing value with its unit and source file), what you found \
+SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Reply with \
+notes as the plain text of this reply, under the heading "## Notes" (do not call a tool or write a file; a reply of \
+just the word "notes" is lost), that let you continue without them: what the task requires (each governing value with its unit and source file), what you found \
 in the files (and which documents you set aside as superseded), every file you created or changed (with its path and \
 state), each deliverable's path and whether it exists and has passed your checks, the numbers and decisions so far, \
 and what remains to do. Be specific."""
@@ -651,6 +674,18 @@ def drop_thinking(
         "thinking_blocks": [b for b in fields["thinking_blocks"] if unless(b)],
     }
   return message
+
+
+def outbound(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+  """The Chat Completions messages as sent: `marked`, then with `reasoning_content` and `reasoning` dropped
+  from assistant turns when STRIP_REASONING_CONTENT is set (E4.2). Provider fields such as a tool call's
+  `extra_content` (Gemini's thought signature) are kept. The stored conversation stays as it is.
+  """
+  out = marked(messages)
+  if not STRIP_REASONING_CONTENT:
+    return out
+  return [{k: v for k, v in m.items() if k not in ("reasoning_content", "reasoning")}
+          if m.get("role") == "assistant" else m for m in out]
 
 
 def marked(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1040,6 +1075,7 @@ class Agent:
     # E3: whether the model has given a final answer (else final_message is the saved-state fallback)
     self.answered = False
     self.audits = 0  # independent audits run
+    self.images: list[tuple[str, str]] = []  # E4.2: (path, data URI) read_file loaded this turn
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -1202,6 +1238,7 @@ class Agent:
       if VERIFY and self.turns == CHECKLIST_TURN and await self.checklist_untouched():
         self.messages[-1]["content"] += "\n" + CHECKLIST_REMINDER
         await self.session.log("checklist reminder sent")
+      self.attach_images(self.messages)  # last: the notes above go into the tool message, a string
       if self.prompt_tokens > self.compact_at():
         await self.compact()
 
@@ -1345,13 +1382,15 @@ class Agent:
     ]
     phase_b = False
     kept, self.tools = self.tools, [t for t in TOOLS if t["function"]["name"] in AUDIT_TOOLS]
-    verdict, body, turn, final = "none", "", 0, ""
+    verdict, body, turn, final, dropped = "none", "", 0, "", 0
     try:
       for turn in range(1, AUDIT_TURNS + 1):
         left = self.session.time_left()
         if left is not None and left < AUDIT_STOP_LEFT:
           break
         last = turn == AUDIT_TURNS
+        if not phase_b and turn == AUDIT_PHASE_A_TURNS and not await self.audit_expected():
+          messages.append({"role": "user", "content": auditor.SAVE_NOW})  # E4.2
         if not phase_b and turn > AUDIT_PHASE_A_TURNS:  # E4.1: the designer's claims only after expected.md
           messages.append({"role": "user", "content": await self.audit_phase_b(state)})
           phase_b = True
@@ -1370,6 +1409,7 @@ class Agent:
                       if isinstance(args, dict) and call["name"] in AUDIT_TOOLS
                       else args if isinstance(args, str) else f"{call['name']} is not available to the auditor")
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": clip(result, 8_000)})
+          self.attach_images(messages)
           continue
         final = visible(reply.text)
         if not phase_b:  # a reply ends phase A early; a verdict before phase B does not count
@@ -1378,6 +1418,11 @@ class Agent:
           phase_b = True
           continue
         verdict, body = auditor.parse(final)
+        if verdict == "defects":  # E4.2: a defect in the designer's /tmp notes alone sends no one back
+          kept_defects = [d for d in auditor.split_defects(body) if not auditor.notes_only(d, self.session.workdir)]
+          dropped += len(auditor.split_defects(body)) - len(kept_defects)
+          body = "\n".join(kept_defects)
+          verdict = "defects" if kept_defects else "pass"
         if verdict != "none" or last:
           break
         if reply.text:
@@ -1385,7 +1430,10 @@ class Agent:
         messages.append({"role": "user", "content": auditor.VERDICT_NOW})
     finally:
       self.tools = kept
-    line = f"audit n={self.audits} verdict={verdict} turns={turn} defects_chars={len(body)}"
+    counts = auditor.items(final)
+    line = (f"audit n={self.audits} verdict={verdict} turns={turn} defects_chars={len(body)}"
+            f" items verified={counts['VERIFIED']} defect={counts['BLOCKING_DEFECT']}"
+            f" unchecked={counts['UNCHECKED']} notes_only_dropped={dropped}")
     await self.session.log(line)
     print(f"harness: {line}", file=sys.stderr, flush=True)  # serve.log, while the run is live
     if final:  # E4: the auditor's full verdict text, for review after the run
@@ -1399,17 +1447,19 @@ class Agent:
         pass
     return body if verdict == "defects" else ""
 
+  async def audit_expected(self) -> str:
+    """The auditor's saved /tmp/audit/expected.md (its first 8,000 characters), or ""."""
+    try:
+      return ((await self.session.exec("head -c 8000 /tmp/audit/expected.md 2>/dev/null", timeout_sec=30))
+              .get("output") or "").strip()
+    except taskbridge.TaskError:
+      return ""
+
   async def audit_phase_b(self, state: str) -> str:
     """The phase B message: the auditor's saved /tmp/audit/expected.md, then the designer's checklist and files."""
-    try:
-      expected = ((await self.session.exec("head -c 8000 /tmp/audit/expected.md", timeout_sec=30)).get("output")
-                  or "").strip()
-    except taskbridge.TaskError:
-      expected = ""
+    expected = await self.audit_expected()
     await self.session.log(f"audit phase B expected_chars={len(expected)}")
-    return auditor.PHASE_B.format(
-        expected=expected or "(not saved: list the expected items from the sources first, then check each one)",
-        state=state)
+    return auditor.PHASE_B.format(expected=expected or auditor.NOT_SAVED, state=state)
 
   async def audit_digest(self) -> str:
     """Runs audit_digest.py in the container: leads for the auditor's first turn, or "" when it fails."""
@@ -1859,12 +1909,13 @@ class Agent:
     Returns:
       Estimated number of tokens in `self.messages`.
     """
-    return (
-        sum(
-            len(json.dumps({k: v for k, v in m.items() if k != "output_items"}))
-            for m in self.messages
-        )
-        // 4
+    return sum(
+        len(json.dumps({k: v for k, v in m.items() if k != "output_items"}, default=str)) // 4
+        if not isinstance(m.get("content"), list) or not any(
+            p.get("type") == "image_url" for p in m["content"] if isinstance(p, dict))
+        else len(json.dumps([p for p in m["content"] if p.get("type") != "image_url"])) // 4
+        + IMAGE_TOKENS * sum(p.get("type") == "image_url" for p in m["content"])
+        for m in self.messages
     )
 
   async def stream(
@@ -1877,7 +1928,9 @@ class Agent:
     """Streams a single chat completion call up to `reserve` seconds before end.
 
     If `head` is provided and the stream is cut off or cancelled, updates
-    `self.session.final_message` with `visible(head + reply.text)`.
+    `self.session.final_message` with `visible(head + reply.text)`, unless that
+    would replace a saved fallback with mid-loop narration (E4.2): only the
+    wrap-up call (no tools), a continued long answer, or an empty fallback.
 
     Args:
       messages: Conversation message list to send.
@@ -1902,7 +1955,7 @@ class Agent:
         return
       stream = await client.chat.completions.create(
           model=MODEL,
-          messages=marked(messages),
+          messages=outbound(messages),
           **({} if self.no_tools else {"tools": self.tools, "tool_choice": tool_choice}),
           stream=True,
           stream_options={"include_usage": True},
@@ -1929,7 +1982,8 @@ class Agent:
     try:
       await asyncio.wait_for(read(), None if left is None else left - reserve)
     except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
-      if head is not None and not reply.calls:  # a turn calling tools is not a summary
+      if head is not None and not reply.calls and (  # a turn calling tools is not a summary
+          tool_choice == "none" or head or not self.session.final_message):
         self.session.final_message = (
             visible(head + reply.text) or self.session.final_message
         )
@@ -2157,12 +2211,30 @@ class Agent:
       Decoded file contents, or a notice if the file is binary or empty.
     """
     data = await self.session.read_file(self.path(path))
+    kind = IMAGE_TYPES.get(Path(path).suffix.lower()) if VISION_READ_FILE else None
+    if kind:
+      if len(data) > IMAGE_MAX_BYTES:
+        return (f"{path} is an image of {len(data) // 1000} KB, over the {IMAGE_MAX_BYTES // 1_000_000} MB"
+                " limit for viewing; save a smaller copy (python3 with PIL) and read that")
+      self.images.append((path, f"data:{kind};base64,{base64.b64encode(data).decode()}"))
+      size = (f"{int.from_bytes(data[16:20], 'big')}x{int.from_bytes(data[20:24], 'big')}, "
+              if data[:8] == b"\x89PNG\r\n\x1a\n" else "")
+      return f"[Image loaded: {path} ({size}{len(data) // 1000} KB); attached in the next user message]"
     if b"\0" in data[:8192]:
       return (
           f"{path} is a binary file ({len(data)} bytes); inspect it with bash"
           " (python3, unzip -l, ...)"
       )
     return data.decode("utf-8", "replace") or "(empty file)"
+
+  def attach_images(self, messages: list[dict[str, Any]]) -> None:
+    """E4.2: appends the images read_file loaded this turn as one user message (never in a tool message)."""
+    if not self.images:
+      return
+    messages.append({"role": "user", "content": [
+        {"type": "text", "text": "Images loaded by read_file: " + ", ".join(p for p, _ in self.images)}]
+        + [{"type": "image_url", "image_url": {"url": url}} for _, url in self.images]})
+    self.images = []
 
   async def write_file(
       self, path: str, content: str, append: bool = False
@@ -2248,7 +2320,9 @@ class Agent:
     cuts, size = [], max(
         self.estimate_prompt_tokens(), self.prompt_tokens if force else 0
     )
-    for n, m in results if force else results[:-KEEP_RECENT_RESULTS]:
+    # E4.2: COMPACT_MODE=summarize trims only when the context is full (force)
+    trimmable = results if force else [] if COMPACT_MODE == "summarize" else results[:-KEEP_RECENT_RESULTS]
+    for n, m in trimmable:
       if force and self.context_window and size <= self.compact_at():
         break
       if len(m["content"]) > 600 and id(m) not in unread:
@@ -2339,6 +2413,7 @@ class Agent:
         + self.messages[cut:]
     )
     self.notes_failures = 0
+    self.drop_old_images()
     await self.session.log(f"context: replaced {cut - 2} messages with notes")
     self.prompt_tokens = self.estimate_prompt_tokens()
     return True
@@ -2364,7 +2439,7 @@ class Agent:
     wait = min(5 * 2 ** (self.notes_failures - 1), 40)
     self.notes_retry_turn = self.turns + wait
     await self.session.log(f"context: {why}; next notes call in {wait} turns")
-    if VERIFY:
+    if VERIFY and COMPACT_MODE != "summarize":  # E4.2: summarize mode never trims in place
       masked = self.mask_old_results()
       if masked:
         await self.session.log(f"context: masked {masked} older tool results")
@@ -2396,6 +2471,14 @@ class Agent:
         + (f"## Previous notes\n{clip(previous, 12_000)}\n" if previous else "")
         + clip(state, 12_000)
     )
+
+  def drop_old_images(self) -> None:
+    """E4.2: replaces the image data of every attached-image message but the newest with a short note."""
+    shown = [m for m in self.messages if isinstance(m.get("content"), list)
+             and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m["content"])]
+    for m in shown[:-1]:
+      m["content"] = [p for p in m["content"] if p.get("type") != "image_url"] + [
+          {"type": "text", "text": "[image data removed at compaction; read the file again to see it]"}]
 
   def mask_old_results(self, keep: int = 4) -> int:
     """Trims every tool result but the last `keep` to a short stub.

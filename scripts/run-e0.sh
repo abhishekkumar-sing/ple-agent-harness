@@ -90,7 +90,8 @@ trials=${PLE_TRIALS:-1}
 preflight=(--tasks "$tasks" --tasks-dir dataset/tasks --model-base-url "$PLE_MODEL_BASE_URL" --trials "$trials")
 if [[ -f "$env_file" ]]; then preflight+=(--env-file "$env_file"); fi
 .venv/bin/python scripts/preflight.py "$entry" "${preflight[@]}"
-.venv/bin/python -m kit check "$entry" "${config[@]}"
+# E4.2: also checks that a cancelled task still ends in done with its final message
+.venv/bin/python -m kit check "$entry" "${config[@]}" --cancel-test
 status=0
 .venv/bin/python ../ple/eval/run.py "$entry" "${config[@]}" \
   --tasks-dir dataset/tasks --tasks "$tasks" --trials "$trials" --no-export --out "$out" || status=$?

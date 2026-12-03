@@ -11,6 +11,9 @@ E4.1: two phases. Phase A reads only the task, its sources and the digest and
 writes /tmp/audit/expected.md; phase B then sees the designer's checklist and
 files and marks every expected item VERIFIED or BLOCKING_DEFECT. AUDIT_PASS
 needs every item verified; there is no pass by default.
+E4.2: 8 to 12 grade-deciding items, a save nudge on the last phase A turn,
+phase B checks batched into one or two scripts, and defects aimed only at the
+designer's /tmp working notes are dropped (see `notes_only`).
 """
 
 from __future__ import annotations
@@ -28,8 +31,8 @@ files in /tmp, or scripts in the working directory).
 - You work in two phases, {turns} turns in all.
 - Phase A, sources first (turns 1-{phase_a}): do NOT open the designer's deliverables, checklist or summary yet. \
 Read the task text, the governing project documents and emails, and the harness digest below. Then write \
-/tmp/audit/expected.md: a numbered list of what a correct submission must contain, each item with its source (file \
-and clause or line):
+/tmp/audit/expected.md: a numbered list of the 8 to 12 items that decide whether the submission is correct (not \
+every detail), each with its source (file and clause or line):
   (i) the governing dispositions and decision rules (what to conclude, recommend or select, and when each rule \
 applies, including what an inconclusive or missing input requires);
   (ii) required caveats and limitations, and which items must stay open and which may be closed;
@@ -37,10 +40,14 @@ applies, including what an inconclusive or missing input requires);
   (iv) required files, sheets, rows and register entries, citing the current (not superseded) revisions.
 - Phase B, adversarial check (the remaining turns): the harness then gives you the designer's checklist and saved \
 files. Check every item of /tmp/audit/expected.md against the saved deliverables, with code wherever a number, \
-count or geometry is involved. Measure IFC models as standard IFC tools do: in the file's declared project unit \
+count or geometry is involved. Put the scriptable checks together in one or two Python scripts in /tmp/audit/ \
+instead of one turn per item. Measure IFC models as standard IFC tools do: in the file's declared project unit \
 with ifcopenshell.geom, not an alternate unit reading, and count clashes and coverage that way. Count rows instead \
 of inferring counts from label ranges. Do not accept the designer's reasoning for departing from a governing rule; \
 judge the deliverable against the rule.
+- A defect must be about a saved deliverable under {workdir}, a required deliverable that is missing there, or \
+the designer's final answer (write FINAL_MESSAGE as its file). The designer's working notes in /tmp (checklist, \
+summary, scripts) are not deliverables and never defects in themselves.
 - A superseded revision in the digest is a lead: the fix is to cite the current revision, not to delete the row. \
 A key column left blank on a populated design or schedule row is a lead too.
 - Every item ends as VERIFIED (with what you checked) or BLOCKING_DEFECT (with a witness): (i) the output of a \
@@ -58,12 +65,22 @@ BLOCKING_DEFECTS
 2. ...
 Report at most 8 blocking defects, most consequential first."""
 
+SAVE_NOW = (
+    "This is your last phase A turn. Write /tmp/audit/expected.md now, in one bash call, with the 8 to 12"
+    " grade-deciding items and their sources."
+)
+
 PHASE_B = """Phase A is over. Your /tmp/audit/expected.md as saved:
 {expected}
 
 Phase B: open the designer's deliverables now and check every item above, one by one, as VERIFIED or \
 BLOCKING_DEFECT with its witness. The designer's checklist and saved deliverables:
 {state}"""
+
+NOT_SAVED = (
+    "/tmp/audit/expected.md is not saved. Your next call must write it (the 8 to 12 items from the sources),"
+    " before you open any deliverable."
+)
 
 VERDICT_NOW = (
     "Stop checking now. List each item of /tmp/audit/expected.md as VERIFIED, BLOCKING_DEFECT or UNCHECKED, then"
@@ -88,6 +105,30 @@ def brief(task: str, digest: str = "") -> str:
       f"{task}"
       + (f"\n\n## Harness digest (leads from a script, not verdicts)\n{digest}" if digest else "")
   )
+
+
+def notes_only(entry: str, workdir: str) -> bool:
+  """Whether a defect is aimed only at the designer's /tmp notes, not a deliverable or the final answer.
+
+  The target is the first field of a numbered defect, or the field after the status of an ITEM line; a
+  witness may cite /tmp/audit scripts freely.
+  """
+  fields = [f.strip() for f in entry.split("|")]
+  target = fields[2] if fields[0].upper().startswith("ITEM") and len(fields) > 2 else fields[0]
+  if workdir.rstrip("/") + "/" in target or re.search(r"FINAL_MESSAGE|final (message|answer)", target, re.I):
+    return False
+  return bool(re.search(r"/tmp/(?!audit/)", target))  # the auditor's own scripts are witnesses, not targets
+
+
+def split_defects(body: str) -> list[str]:
+  """The defects of a BLOCKING_DEFECTS body or of ITEM lines, one string each."""
+  return [e.strip() for e in re.split(r"\n(?=\s*(?:\d+\.\s|ITEM\s))", body) if e.strip()]
+
+
+def items(text: str) -> dict[str, int]:
+  """Counts of the ITEM lines by status, for the log."""
+  found = re.findall(r"^\s*ITEM\s*\d+\s*\|\s*(VERIFIED|BLOCKING_DEFECT|UNCHECKED)\b", text, re.M)
+  return {s: found.count(s) for s in ("VERIFIED", "BLOCKING_DEFECT", "UNCHECKED")}
 
 
 def parse(text: str) -> tuple[str, str]:

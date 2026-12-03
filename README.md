@@ -110,6 +110,24 @@ E4 hid IFC overlaps behind the task's unit wording. The agent then built the mec
   - A new section (e) lists rows that leave a column blank when every other row fills it.
 - **Notes.** The Qwen profiles set `NOTES_WITHOUT_TOOLS=1`.
 
+## E4.2 changes
+
+In E4.1, the civil audit blocked on a defect in the designer's `/tmp/checklist.md` and never saved `/tmp/audit/expected.md`. MEP scored 0 on 12 `clear_height` violations: containment heads with their underside at 2.1 m, against a 2.6 m rule. The probe's geometric clash count was right (0); it did not show elevations. E4.2 changes:
+
+- **Audit.**
+  - On the last phase A turn, if `/tmp/audit/expected.md` is missing, the auditor is told to write it now. Phase B then starts by requiring it.
+  - The list has 8 to 12 grade-deciding items, and phase B batches scriptable checks into one or two scripts.
+  - A defect whose target is a `/tmp` path other than `/tmp/audit` (the designer's notes) is dropped. Defects on a file under the workdir, a missing deliverable, or `FINAL_MESSAGE` still block. If nothing is left, the verdict is a pass.
+  - The log line counts verified, defect and unchecked items and the dropped defects. Unchecked items never block.
+- **Probe.** The IFC section lists each class's lowest underside (world z, with the lowest element's name), for clear-height and headroom rules.
+- **Final message.** Text streamed before a cancel replaces a saved fallback only in the wrap-up call (no tools), in a continued long answer, or when no fallback is saved.
+- **Notes.** A notes reply under 80 visible characters counts as empty: one retry, then notes written from the saved state. The prompt no longer says "Answer with notes", which Qwen echoed as the single word `notes`.
+- **Hosted-model settings,** off by default and set per profile:
+  - `STRIP_REASONING_CONTENT=1` drops `reasoning_content` from the assistant turns sent back. Provider fields such as Gemini's `extra_content` thought signature are kept on the call they came with.
+  - `COMPACT_MODE=summarize` never trims old tool results in place, so the cached prompt prefix survives between compactions. It still trims when the context is full.
+  - `VISION_READ_FILE=1` makes `read_file` on a PNG, JPEG, GIF or WebP image (at most 2 MB) return a short note in the tool result. The image itself goes in a following user message, because tool messages cannot carry images. Only the newest image keeps its data after a compaction. The Chat Completions path only.
+- **Launcher.** `kit check` runs with `--cancel-test`.
+
 ## Run the E0 pilot
 
 After the offline checks, run the real Qwen pilot with a new run name. The launcher first runs `scripts/preflight.py`, which sends one request with the entry's reasoning settings and stops on a 400, stops when Docker has less memory than a selected task needs, and warns when pypi.org is unreachable for a task image that installs packages. The launcher prepares a checkout of the committed entry under ignored `runs/entries/`, runs `kit check`, then runs the evaluator with a single trial at a time. It writes the evaluator results, a score and usage TSV, and the harness and kit revisions under `runs/<run-name>/`. Use the sibling PLE kit and downloaded dataset as read-only inputs.

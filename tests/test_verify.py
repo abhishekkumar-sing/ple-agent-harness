@@ -208,7 +208,7 @@ class E21Test(unittest.TestCase):
     self.assertIn("context: replaced", agent.session.logs[-1])
 
   def test_a_retry_that_answers_is_used(self):
-    agent, sent = self.notes_agent(["", "Notes: the memo is saved at output/memo.docx; checklist 3 of 4 ticked."])
+    agent, sent = self.notes_agent(["", "Notes: the memo is saved at output/memo.docx; checklist 3 of 4 ticked; the register remains to do."])
     with mock.patch.object(serve, "VERIFY", True):
       asyncio.run(agent.compact())
     self.assertEqual(len(sent), 2)
@@ -217,7 +217,7 @@ class E21Test(unittest.TestCase):
 
   def test_notes_extra_body_replaces_the_thinking_settings_for_notes_only(self):
     off = {"chat_template_kwargs": {"enable_thinking": False}}
-    agent, sent = self.notes_agent(["Notes long enough to count as notes for the next turns."])
+    agent, sent = self.notes_agent(["Notes long enough to count as notes for the next turns: the memo is saved and the register is next."])
     with mock.patch.multiple(serve, VERIFY=True, NOTES_EXTRA_BODY=off):
       asyncio.run(agent.compact())
     self.assertEqual(sent, [(off, {})])  # no thinking budget, no reasoning_effort

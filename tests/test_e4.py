@@ -212,7 +212,7 @@ class NotesTest(unittest.TestCase):
   notes_agent = test_verify.E21Test.notes_agent  # the helper only, not E21Test's tests
 
   def test_rules_and_checklist_are_pinned_after_compaction(self):
-    agent, _ = self.notes_agent(["Notes long enough to count as notes for the next turns."])
+    agent, _ = self.notes_agent(["Notes long enough to count as notes for the next turns: the memo is saved and the register is next."])
     with mock.patch.object(serve, "VERIFY", True):
       asyncio.run(agent.compact())
     notes = agent.messages[2]["content"]
@@ -236,7 +236,7 @@ class NotesTest(unittest.TestCase):
     self.assertEqual(serve.visible("<think>plan\nNotes: memo saved", open_think=False), "<think>plan\nNotes: memo saved")
     self.assertEqual(serve.visible("<think>a</think>Notes", open_think=False), "Notes")
     off = {"chat_template_kwargs": {"enable_thinking": False}}
-    agent, _ = self.notes_agent(["<think>", "<think>\nThe memo is saved at output/memo.docx; checklist 3 of 4 ticked."])
+    agent, _ = self.notes_agent(["<think>", "<think>\nThe memo is saved at output/memo.docx; checklist 3 of 4 ticked; the register remains to do."])
     with mock.patch.multiple(serve, VERIFY=True, NOTES_EXTRA_BODY=off):
       asyncio.run(agent.compact())
     self.assertIn("output/memo.docx", agent.messages[2]["content"])
