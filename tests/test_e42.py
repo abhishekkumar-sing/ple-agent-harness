@@ -3,6 +3,7 @@ the partial final message guard and stub notes."""
 
 import asyncio
 import functools
+import json
 import types
 import unittest
 from unittest import mock
@@ -162,7 +163,7 @@ class ImageTest(unittest.TestCase):
     self.assertLess(agent.estimate_prompt_tokens(), serve.IMAGE_TOKENS + 100)
     # compaction keeps only the newest image's data
     agent.messages.append(dict(image))
-    agent.drop_old_images()
+    serve.drop_old_images(agent.messages)
     self.assertNotIn("image_url", str(agent.messages[1]["content"]))
     self.assertIn("image_url", str(agent.messages[2]["content"]))
 
@@ -171,6 +172,68 @@ class ImageTest(unittest.TestCase):
     with mock.patch.object(serve, "VISION_READ_FILE", True):
       big = asyncio.run(self.agent(PNG + b"\0" * serve.IMAGE_MAX_BYTES).read_file("plan.png"))
     self.assertIn("over the 2 MB limit", big)
+
+
+class ImageTurnTest(unittest.TestCase):
+
+  def run_turns(self, turns):
+    """Runs the main loop on `turns` (each a list of (tool, path) calls), then a final answer."""
+    session = VerifySession(probe_output="file_sanity_flags: 0")
+
+    async def read_file(path):
+      return PNG
+    session.read_file = read_file
+    agent = serve.Agent(session)
+    script = []
+    for calls in turns:
+      r = serve.Reply()
+      r.finish = "tool_calls"
+      r.calls = {f"c{n}": {"id": f"c{len(script)}_{n}", "name": tool, "arguments": json.dumps({"path": path} if tool == "read_file"
+                                                                       else {"command": "ls"}), "extra": {}, "function_extra": {}}
+                 for n, (tool, path) in enumerate(calls)}
+      script.append(r)
+    script += [reply("done")] * 5
+    replies = iter(script)
+
+    async def complete(**kw):
+      return next(replies)
+
+    async def none(*_):
+      return ""
+    agent.complete, agent.report, agent.connect_mcp = complete, none, none
+    with mock.patch.multiple(serve, VISION_READ_FILE=True, RECON=False, EXIT_CHECKS=0):
+      asyncio.run(agent.run())
+    return agent
+
+  def test_the_image_message_follows_every_tool_reply_of_its_turn(self):
+    agent = self.run_turns([[("read_file", "a.png"), ("bash", "")]])
+    roles = [m["role"] for m in agent.messages[2:6]]
+    self.assertEqual(roles, ["assistant", "tool", "tool", "user"])
+    self.assertEqual(serve.image_count(agent.messages), 1)
+
+  def test_the_conversation_never_carries_more_than_the_image_limit(self):
+    agent = self.run_turns([[("read_file", f"p{t}{n}.png") for n in range(3)] for t in range(4)])
+    self.assertLessEqual(serve.image_count(agent.messages), serve.IMAGE_LIMIT)
+    self.assertEqual(serve.image_count(agent.messages[-4:]), 3)  # the newest turn's images are kept
+    with mock.patch.object(serve, "VISION_READ_FILE", True):
+      agent.images = [("x", "u")] * serve.IMAGE_LIMIT
+      self.assertIn("at most 8 images per turn", asyncio.run(agent.read_file("more.png")))
+
+
+class ProbeCrashTest(unittest.TestCase):
+
+  def test_a_probe_that_dies_before_its_total_is_reported_as_unchecked(self):
+    session = VerifySession(probe_output="/app/files/model.ifc (100 bytes)\n  length unit: MILLIMETRE")
+    agent = serve.Agent(session)
+    report = asyncio.run(agent.probe(1700000000))
+    self.assertIn("PROBE ERROR", report)
+    self.assertIn("length unit: MILLIMETRE", report)
+    self.assertTrue(any(l.startswith("probe crashed:") for l in session.logs))
+    self.assertNotIn("the task text governs):", report)
+
+  def test_notes_keep_a_side_constraints_section(self):
+    self.assertIn("## Hard Side Constraints & Negative Rules", serve.SUMMARY_PROMPT)
+    self.assertIn("verbatim", serve.SUMMARY_PROMPT)
 
 
 class AuditE42Test(unittest.TestCase):

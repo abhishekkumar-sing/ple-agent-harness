@@ -126,6 +126,9 @@ In E4.1, the civil audit blocked on a defect in the designer's `/tmp/checklist.m
   - `STRIP_REASONING_CONTENT=1` drops `reasoning_content` from the assistant turns sent back. Provider fields such as Gemini's `extra_content` thought signature are kept on the call they came with.
   - `COMPACT_MODE=summarize` never trims old tool results in place, so the cached prompt prefix survives between compactions. It still trims when the context is full.
   - `VISION_READ_FILE=1` makes `read_file` on a PNG, JPEG, GIF or WebP image (at most 2 MB) return a short note in the tool result. The image itself goes in a following user message, because tool messages cannot carry images. Only the newest image keeps its data after a compaction. The Chat Completions path only.
+  - At most 8 images stay in the conversation. A turn that would pass 8 compacts first, so earlier messages are not changed between compactions. When no notes can be written that turn, older image data is removed. A turn loads at most 8 images. The image message always follows every tool reply of its turn.
+- **Probe errors.** A probe that ends without its `file_sanity_flags` line (a crash in a file reader, or a timeout) is logged as `probe crashed`. The agent gets a `PROBE ERROR` notice saying the files were not all checked. The probe's preamble now matches the standing rules: the task governs content, and files must read correctly in standard tools in their declared units. It no longer says the task text overrides unit conventions.
+- **Notes.** Every set of notes ends with a `## Hard Side Constraints & Negative Rules` section. It copies verbatim the prohibitions, the open and closed items, the clearance minimums and limits with units, and any required exact wording.
 - **Launcher.** `kit check` runs with `--cancel-test`.
 
 ## Run the E0 pilot

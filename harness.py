@@ -206,6 +206,13 @@ CHECKLIST_REMINDER = (
     " every deliverable, every requirement crossed with the scenarios or entities it applies to,"
     " and every input fact with its source."
 )
+# E4.2: shown when the probe ends without its file_sanity_flags line
+PROBE_CRASHED = (
+    "PROBE ERROR: the harness probe exited (code {code}) before finishing, so the files after the last one"
+    " listed were NOT checked; a reader such as ifcopenshell can crash on malformed geometry. Open each"
+    " deliverable with the standard library yourself (for IFC: ifcopenshell.open, ifcopenshell.validate, then"
+    " ifcopenshell.geom on each element) and fix what fails to load."
+)
 DEFECT_CHECK = (
     "The harness probe still reports file sanity flags in the saved files (see below). Fix each one, or"
     " record in your deliverable why it is not a defect, before finishing. "
@@ -254,6 +261,9 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp"}
 IMAGE_MAX_BYTES = 2_000_000
 IMAGE_TOKENS = 1_500  # rough prompt cost of one attached image, for the context estimate
+# images kept in the conversation: hosted models refuse requests with more than about 10; reaching this many
+# triggers a compaction first, so earlier messages are not changed between compactions
+IMAGE_LIMIT = 8
 # a write to one of these is a deliverable save; the first one is probed at once
 DELIVERABLE_SUFFIXES = (".ifc", ".dxf", ".xlsx", ".xlsm", ".csv", ".pdf", ".docx", ".zip")
 MCP_HINT = (
@@ -377,7 +387,10 @@ notes as the plain text of this reply, under the heading "## Notes" (do not call
 just the word "notes" is lost), that let you continue without them: what the task requires (each governing value with its unit and source file), what you found \
 in the files (and which documents you set aside as superseded), every file you created or changed (with its path and \
 state), each deliverable's path and whether it exists and has passed your checks, the numbers and decisions so far, \
-and what remains to do. Be specific."""
+and what remains to do. Be specific. End with a section headed "## Hard Side Constraints & Negative Rules" that \
+copies verbatim every prohibition and "never"/"must not" rule, which items must stay open and which may be closed, \
+every minimum clearance or limit with its unit, and any exact wording the deliverables must use, each with its \
+source file."""
 
 
 def tool(
@@ -686,6 +699,21 @@ def outbound(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
   return [{k: v for k, v in m.items() if k not in ("reasoning_content", "reasoning")}
           if m.get("role") == "assistant" else m for m in out]
+
+
+def image_count(messages: list[dict[str, Any]]) -> int:
+  """How many image_url parts `messages` carry."""
+  return sum(isinstance(p, dict) and p.get("type") == "image_url"
+             for m in messages if isinstance(m.get("content"), list) for p in m["content"])
+
+
+def drop_old_images(messages: list[dict[str, Any]], keep: int = 1) -> None:
+  """E4.2: replaces the image data of every attached-image message but the newest `keep` with a short note."""
+  shown = [m for m in messages if isinstance(m.get("content"), list)
+           and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m["content"])]
+  for m in shown[:len(shown) - keep]:
+    m["content"] = [p for p in m["content"] if p.get("type") != "image_url"] + [
+        {"type": "text", "text": "[image data removed to save context; read the file again to see it]"}]
 
 
 def marked(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1238,7 +1266,12 @@ class Agent:
       if VERIFY and self.turns == CHECKLIST_TURN and await self.checklist_untouched():
         self.messages[-1]["content"] += "\n" + CHECKLIST_REMINDER
         await self.session.log("checklist reminder sent")
-      self.attach_images(self.messages)  # last: the notes above go into the tool message, a string
+      if self.images and image_count(self.messages) + len(self.images) > IMAGE_LIMIT:
+        await self.compact()  # E4.2: notes replace older turns and their images; prefix untouched before that
+        if image_count(self.messages) + len(self.images) > IMAGE_LIMIT:  # no notes this turn
+          drop_old_images(self.messages, keep=0)
+          await self.session.log("context: image data removed to stay under the image limit")
+      self.attach_images(self.messages)  # last, after every tool message: the notes above go into a string
       if self.prompt_tokens > self.compact_at():
         await self.compact()
 
@@ -1293,6 +1326,10 @@ class Agent:
       output = output[stamp.end():]
     found = re.search(r"^file_sanity_flags: (\d+)", output, re.M)
     self.defects = int(found.group(1)) if found else 0
+    if not found:  # E4.2: a crash (e.g. a segfault in a file reader) or a timeout is not a clean probe
+      code = result.get("exit_code")
+      await self.session.log(f"probe crashed: exit={code} chars={len(output)}")
+      output = (output + "\n\n" if output else "") + PROBE_CRASHED.format(code=code)
     await self.session.log(f"probe chars={len(output)} defects={self.defects}")
     print(f"harness: probe chars={len(output)} defects={self.defects}"
           + "".join(f"\nharness:   {l}" for l in output.splitlines() if "outside the workdir" in l or l.startswith("file_sanity_flags:")),
@@ -1301,8 +1338,8 @@ class Agent:
       return ""
     return (
         "\n\nThe harness measured the saved files (read-only file and syntax sanity facts, not the grader;"
-        " where the task text states a convention, such as units or element classes, the task text"
-        " governs):\n" + clip(output, 8_000)
+        " the task text governs content, and files must read correctly in standard tools in their declared"
+        " units):\n" + clip(output, 8_000)
     )
 
   def defect_recheck_due(self) -> bool:
@@ -1409,6 +1446,8 @@ class Agent:
                       if isinstance(args, dict) and call["name"] in AUDIT_TOOLS
                       else args if isinstance(args, str) else f"{call['name']} is not available to the auditor")
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": clip(result, 8_000)})
+          if image_count(messages) + len(self.images) > IMAGE_LIMIT:
+            drop_old_images(messages, keep=0)
           self.attach_images(messages)
           continue
         final = visible(reply.text)
@@ -2213,6 +2252,8 @@ class Agent:
     data = await self.session.read_file(self.path(path))
     kind = IMAGE_TYPES.get(Path(path).suffix.lower()) if VISION_READ_FILE else None
     if kind:
+      if len(self.images) >= IMAGE_LIMIT:
+        return f"{path} not loaded: at most {IMAGE_LIMIT} images per turn; read it in a later turn"
       if len(data) > IMAGE_MAX_BYTES:
         return (f"{path} is an image of {len(data) // 1000} KB, over the {IMAGE_MAX_BYTES // 1_000_000} MB"
                 " limit for viewing; save a smaller copy (python3 with PIL) and read that")
@@ -2413,7 +2454,7 @@ class Agent:
         + self.messages[cut:]
     )
     self.notes_failures = 0
-    self.drop_old_images()
+    drop_old_images(self.messages)
     await self.session.log(f"context: replaced {cut - 2} messages with notes")
     self.prompt_tokens = self.estimate_prompt_tokens()
     return True
@@ -2471,14 +2512,6 @@ class Agent:
         + (f"## Previous notes\n{clip(previous, 12_000)}\n" if previous else "")
         + clip(state, 12_000)
     )
-
-  def drop_old_images(self) -> None:
-    """E4.2: replaces the image data of every attached-image message but the newest with a short note."""
-    shown = [m for m in self.messages if isinstance(m.get("content"), list)
-             and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m["content"])]
-    for m in shown[:-1]:
-      m["content"] = [p for p in m["content"] if p.get("type") != "image_url"] + [
-          {"type": "text", "text": "[image data removed at compaction; read the file again to see it]"}]
 
   def mask_old_results(self, keep: int = 4) -> int:
     """Trims every tool result but the last `keep` to a short stub.
