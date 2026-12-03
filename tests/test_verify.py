@@ -337,14 +337,14 @@ class ProbeScriptTest(unittest.TestCase):
     self.assertIn("overall extent in metres (ifcopenshell.geom, SI): 0.027 x 0.021", out)
     self.assertIn("overall extent in metres (ifcopenshell.geom, SI): 27.000 x 21.000", out)
     # a pipe pierces a beam; a cable tray beside them touches nothing
-    # E4: overlaps are shown under a stated unit reading, never counted as flags
-    self.assertIn("self-overlaps over 2 mm (flow segments and fittings against all solids, only against what this"
-                  " file models): 1", out)
-    self.assertIn("not the grader's clash check, not a flag", out)
+    # E4.1: overlaps are measured in the declared units and count as flags again
+    self.assertIn("clashes over 2 mm in the declared units (flow segments and fittings against all solids, only"
+                  " against what this file models): 1", out)
+    self.assertIn("IFC clashes over 2 mm: 1", out)
     self.assertIn("IfcPipeSegment 'CHW-1' x IfcBeam 'B-1'", out)
-    self.assertIn("unit reading: ifcopenshell.geom scales every length", out)
+    self.assertIn("unit reading: every length, placements included, in the file's declared project unit", out)
     self.assertIn("product classes: IfcBeam=1, IfcCableCarrierSegment=1, IfcPipeSegment=1", out)
-    self.assertIn("file_sanity_flags: 1 (missing checklist: 1)", out)
+    self.assertIn("file_sanity_flags: 2 (IFC clashes over 2 mm: 1; missing checklist: 1)", out)
 
 
 if __name__ == "__main__":

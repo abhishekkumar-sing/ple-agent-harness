@@ -7,6 +7,10 @@ bash and read_file. It answers AUDIT_PASS or BLOCKING_DEFECTS; the defects go
 back to the agent to fix. E4: the brief also carries a script's digest of leads
 (task_scripts/audit_digest.py), and every defect needs a witness: a script
 output, or a quoted source clause beside the conflicting deliverable text.
+E4.1: two phases. Phase A reads only the task, its sources and the digest and
+writes /tmp/audit/expected.md; phase B then sees the designer's checklist and
+files and marks every expected item VERIFIED or BLOCKING_DEFECT. AUDIT_PASS
+needs every item verified; there is no pass by default.
 """
 
 from __future__ import annotations
@@ -19,56 +23,69 @@ a new shell in {workdir}) and read_file.
 
 Rules:
 - Read only. Never create, change, move or delete anything in {workdir} or anywhere else outside /tmp/audit/. \
-Write your own checking scripts in /tmp/audit/ and run them; never import, run or copy the designer's scripts (other files in /tmp, or scripts in the \
-working directory). Read the saved deliverables and the project inputs directly.
-- Check these five things, in this order, with code wherever a number or count is involved:
-  (a) Paths and completeness: every deliverable the task asks for exists inside {workdir} at the exact path and \
-format named, with every required sheet, tab, scenario, item, row and register entry.
-  (b) Source grounding: every code, unit rate, price, label, clause and governing parameter used exists in the \
-project documents or task tool records, in the current (not superseded) revision. Flag invented codes or line items, \
-and major scope priced at zero.
-  (c) Consistency: totals equal the sums and counts of the rows they cover (count the rows; never infer a count \
-from a label range such as S-1 to S-14), and numbers in memos and reports match the workbooks and models.
-  (d) An independent spot-check of the governing calculations, clearances or clashes, computed from the inputs and \
-measured on the saved files.
-  (e) The task's edge and negative rules, line by line: items to flag rather than price, gates that must hold for \
-every scenario or element, rounding and units.
-- The harness digest below lists leads found by a script: classes, superseded revisions, zero-priced rows and the \
-saved files. Start from it instead of rediscovering files, and confirm each lead before reporting it.
-- A blocking defect is something the task text or a project document makes wrong in a saved deliverable. Each one \
-needs a witness, or it is not reported: (i) the output of a script you ran in /tmp/audit/ showing the mismatch, or \
-(ii) a verbatim quote of the governing clause (file and section or line) plus the conflicting deliverable text, \
-both read from disk with grep or Python. Style, wording, preferences and opinions are not defects. If no witness \
-holds, answer AUDIT_PASS. Report at most 8, most consequential first.
-- You have at most {turns} turns. Finish with exactly one of:
+Write your own checking scripts in /tmp/audit/ and run them; never import, run or copy the designer's scripts (other \
+files in /tmp, or scripts in the working directory).
+- You work in two phases, {turns} turns in all.
+- Phase A, sources first (turns 1-{phase_a}): do NOT open the designer's deliverables, checklist or summary yet. \
+Read the task text, the governing project documents and emails, and the harness digest below. Then write \
+/tmp/audit/expected.md: a numbered list of what a correct submission must contain, each item with its source (file \
+and clause or line):
+  (i) the governing dispositions and decision rules (what to conclude, recommend or select, and when each rule \
+applies, including what an inconclusive or missing input requires);
+  (ii) required caveats and limitations, and which items must stay open and which may be closed;
+  (iii) quantitative and spatial hard gates (limits, counts, totals, clearances, coverage, clashes), with units;
+  (iv) required files, sheets, rows and register entries, citing the current (not superseded) revisions.
+- Phase B, adversarial check (the remaining turns): the harness then gives you the designer's checklist and saved \
+files. Check every item of /tmp/audit/expected.md against the saved deliverables, with code wherever a number, \
+count or geometry is involved. Measure IFC models as standard IFC tools do: in the file's declared project unit \
+with ifcopenshell.geom, not an alternate unit reading, and count clashes and coverage that way. Count rows instead \
+of inferring counts from label ranges. Do not accept the designer's reasoning for departing from a governing rule; \
+judge the deliverable against the rule.
+- A superseded revision in the digest is a lead: the fix is to cite the current revision, not to delete the row. \
+A key column left blank on a populated design or schedule row is a lead too.
+- Every item ends as VERIFIED (with what you checked) or BLOCKING_DEFECT (with a witness): (i) the output of a \
+script you ran in /tmp/audit/ showing the mismatch, or (ii) a verbatim quote of the governing clause (file and \
+section or line) plus the conflicting or missing deliverable text, both read from disk. An item you could not check \
+is reported as UNCHECKED, never as VERIFIED. Style, wording, preferences and opinions are not defects.
+- Finish with the item list, one line per item of /tmp/audit/expected.md:
+ITEM <n> | VERIFIED | <what you checked>   or   ITEM <n> | BLOCKING_DEFECT | <witness>   or   ITEM <n> | UNCHECKED | <why>
+then exactly one of:
 AUDIT_PASS
-or
+(only when every item is VERIFIED), or
 BLOCKING_DEFECTS
 1. <file and cell, row or element> | <task line or document and clause> | observed <value> | expected <value> \
 | witness: <script and its output line, or the quoted clause and the deliverable text>
-2. ..."""
+2. ...
+Report at most 8 blocking defects, most consequential first."""
+
+PHASE_B = """Phase A is over. Your /tmp/audit/expected.md as saved:
+{expected}
+
+Phase B: open the designer's deliverables now and check every item above, one by one, as VERIFIED or \
+BLOCKING_DEFECT with its witness. The designer's checklist and saved deliverables:
+{state}"""
 
 VERDICT_NOW = (
-    "Stop checking now. Answer with AUDIT_PASS, or BLOCKING_DEFECTS followed by the numbered defects you have"
-    " confirmed, each with its witness (file and cell or element | source | observed | expected | witness)."
+    "Stop checking now. List each item of /tmp/audit/expected.md as VERIFIED, BLOCKING_DEFECT or UNCHECKED, then"
+    " answer AUDIT_PASS (only if every item is VERIFIED) or BLOCKING_DEFECTS followed by the numbered defects you"
+    " have confirmed, each with its witness (file and cell or element | source | observed | expected | witness)."
     " No tool calls."
 )
 
 FINDINGS = """An independent reviewer audited your saved deliverables (audit {n}) and reports these blocking \
 defects:
 {defects}
-Each comes with a witness: a script output or a quoted source clause. A witnessed finding outweighs the harness \
-probe, which reports file sanity only and reads units its own way; where the task text states a convention, such \
-as units or element classes, the task text governs. For each one, check it against the source. Fix the saved files \
-where it is right; where it is wrong, say why with the source, not with the probe. Then update /tmp/checklist.md and \
-/tmp/summary.md, and answer with your final summary."""
+Each comes with a witness: a script output or a quoted source clause. For each one, check it against the source. \
+Fix the saved files where it is right; where it is wrong, say why with the source. Where a row cites a superseded \
+revision, update it to the current revision; do not delete it. Then update /tmp/checklist.md and /tmp/summary.md, \
+and answer with your final summary."""
 
 
-def brief(task: str, state: str, digest: str = "") -> str:
-  """The auditor's first message: the task with its inventory, the checklist and saved files, the digest."""
+def brief(task: str, digest: str = "") -> str:
+  """The auditor's first message, for phase A: the task with its inventory and the digest, not the designer's claims."""
   return (
       "## The task given to the designer (with the harness's workspace inventory)\n"
-      f"{task}\n\n## The designer's checklist and saved deliverables\n{state}"
+      f"{task}"
       + (f"\n\n## Harness digest (leads from a script, not verdicts)\n{digest}" if digest else "")
   )
 
@@ -83,6 +100,9 @@ def parse(text: str) -> tuple[str, str]:
   if found:
     body = found.group(1).strip()
     return ("defects", body) if body else ("none", "")
+  items = [line.strip() for line in text.splitlines() if re.search(r"\|\s*BLOCKING_DEFECT\s*\|", line)]
+  if items:  # E4.1: item lines marked BLOCKING_DEFECT block even under a stray AUDIT_PASS
+    return "defects", "\n".join(items)
   if re.search(r"\bAUDIT_PASS\b", text):
     return "pass", ""
   return "none", ""

@@ -91,6 +91,25 @@ E4 acts on the E3 post-mortem. In mechanical, the agent rejected a correct audit
   Every reported defect needs a witness: a script output, or a quoted source clause next to the conflicting deliverable text. The full audit text goes to the log and to `/tmp/audit_report.md`. The findings message tells the agent that a witnessed finding outweighs the probe.
 - **Compaction.** Every compaction appends the standing rules and the current `/tmp/checklist.md` to the notes. An empty notes reply is logged with its raw content and any tool calls. When notes run without thinking, an unclosed `<think>` counts as text. The Qwen profiles compact at 95,000 tokens, down from 170,000.
 
+## E4.1 changes
+
+E4 hid IFC overlaps behind the task's unit wording. The agent then built the mechanical model the grader measured with 59,314 clashes; in E3, it had 31. E4 civil scored 0 on a file with no `HEADER;` line. E4.1 changes:
+
+- **Probe.** Every `.ifc` file has its ISO-10303-21 framing checked as plain text:
+  - the sections must come in order: `ISO-10303-21;`, `HEADER;`, the three `FILE_*` records, `ENDSEC;`, `DATA;`, `ENDSEC;`, `END-ISO-10303-21;`;
+  - the file must not start with a UTF-8 byte order mark.
+
+  Where ifcopenshell is installed, the probe also runs `ifcopenshell.validate` on the file path. Broken framing, parse errors, schema errors and clashes over 2 mm all count in `file_sanity_flags`. IFC files are measured in their declared project unit, as standard IFC tools read them. The prompt asks for IFC written with ifcopenshell and checked with its validator.
+- **Audit.** 16 turns in two phases:
+  - **Phase A** (turns 1–5) sees the task and the digest only. It writes `/tmp/audit/expected.md`: the governing rules, the caveats and open items, the hard gates, and the required rows.
+  - **Phase B** then gets that file and the designer's checklist and file list. It marks every item `VERIFIED`, `BLOCKING_DEFECT` or `UNCHECKED`.
+
+  `AUDIT_PASS` needs every item verified. An item line marked `BLOCKING_DEFECT` blocks even if the auditor also writes `AUDIT_PASS`.
+- **Digest.**
+  - The revision section says to update a row to the current revision, not delete it. The standing rules and the findings message say the same.
+  - A new section (e) lists rows that leave a column blank when every other row fills it.
+- **Notes.** The Qwen profiles set `NOTES_WITHOUT_TOOLS=1`.
+
 ## Run the E0 pilot
 
 After the offline checks, run the real Qwen pilot with a new run name. The launcher first runs `scripts/preflight.py`, which sends one request with the entry's reasoning settings and stops on a 400, stops when Docker has less memory than a selected task needs, and warns when pypi.org is unreachable for a task image that installs packages. The launcher prepares a checkout of the committed entry under ignored `runs/entries/`, runs `kit check`, then runs the evaluator with a single trial at a time. It writes the evaluator results, a score and usage TSV, and the harness and kit revisions under `runs/<run-name>/`. Use the sibling PLE kit and downloaded dataset as read-only inputs.

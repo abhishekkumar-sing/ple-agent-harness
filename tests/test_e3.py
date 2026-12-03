@@ -124,16 +124,17 @@ class AuditorTest(unittest.TestCase):
     return agent, answer, streamed
 
   def test_a_pass_accepts_the_answer(self):
-    agent, answer, streamed = self.audited([reply("x", tool="bash"), reply("AUDIT_PASS")])
+    agent, answer, streamed = self.audited([reply("x", tool="bash"), reply("expected.md saved"), reply("AUDIT_PASS")])
     self.assertEqual(answer, "done, checked")
     self.assertTrue(streamed[0][0].startswith("You are an independent senior engineer"))
     self.assertEqual(streamed[0][1], ["bash", "read_file"])  # read-only tools only
     self.assertEqual(len(agent.tools), len(serve.TOOLS))     # restored
-    self.assertTrue(any(l.startswith("audit n=1 verdict=pass turns=2") for l in agent.session.logs))
+    self.assertTrue(any(l.startswith("audit n=1 verdict=pass turns=3") for l in agent.session.logs))
 
   def test_defects_go_back_to_the_agent_then_the_second_audit_can_pass(self):
-    agent, answer, _ = self.audited([reply("BLOCKING_DEFECTS\n1. a.xlsx!B4 | RFP 3.7 | observed 0 | expected 812"),
-                                     reply("AUDIT_PASS")])
+    agent, answer, _ = self.audited([reply("phase A done"),
+                                     reply("BLOCKING_DEFECTS\n1. a.xlsx!B4 | RFP 3.7 | observed 0 | expected 812"),
+                                     reply("phase A done"), reply("AUDIT_PASS")])
     sent = [m["content"] for m in agent.messages if m["role"] == "user" and "independent reviewer" in m["content"]]
     self.assertEqual(len(sent), 1)
     self.assertIn("a.xlsx!B4", sent[0])

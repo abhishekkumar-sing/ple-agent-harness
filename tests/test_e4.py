@@ -14,6 +14,8 @@ from unittest import mock
 
 import auditor
 import harness as serve
+import subprocess
+import test_e3
 from test_exit_check import reply
 import test_verify
 from test_verify import VerifySession
@@ -83,11 +85,13 @@ class DigestTest(unittest.TestCase):
     self.assertIn("IEDS_Design_Standard_Rev2_SUPERSEDED.pdf (revision 2)", out)
     self.assertIn("Settings_Schedule_RevC.xlsx (revision C)", out)
     self.assertNotIn("Rev3.pdf (revision", out)
-    self.assertIn("mention a superseded revision (check each cites the current one): 1", out)
+    self.assertIn("not to delete it, unless the requirement was revoked): 1", out)
     self.assertIn("R-020 IEDS Rev 2", out)
     # (c) zero labour on a material line is a lead; no material on excavation and a subcontract are not
     self.assertIn("rows: 1\n", out)
     self.assertIn("DUCT-CE spacers): quantity 102, zero in labor mh", out)
+    # (e) a note row filling one column is not an incomplete design row
+    self.assertIn("## (e) populated rows with a blank key column that the other rows fill\nrows: 0\n", out)
     # (d) the zip members are listed with their sheets
     self.assertIn("output/submission.zip!study.xlsx: sheet 'Takeoff' 5 rows", out)
 
@@ -100,7 +104,7 @@ class AuditTest(unittest.TestCase):
     agent = serve.Agent(session)
     main = iter([reply("done"), reply("checking", tool="bash"), reply("done, checked"),
                  reply("fixing", tool="bash"), reply("done, fixed")])
-    audit, briefs = iter(audit_replies), []
+    audit, sent = iter(audit_replies), []
 
     async def complete(**kw):
       if kw.get("messages") is not None:
@@ -108,7 +112,7 @@ class AuditTest(unittest.TestCase):
       return next(main)
 
     async def stream(messages, tool_choice, reserve, head=None):
-      briefs.append(messages[1]["content"])
+      sent.append([m.get("content") or "" for m in messages])
       return next(audit)
 
     async def none(*_):
@@ -123,27 +127,84 @@ class AuditTest(unittest.TestCase):
     agent.complete, agent.stream, agent.report, agent.connect_mcp, agent.run_tool = complete, stream, none, no_mcp, tool
     with mock.patch.multiple(serve, VERIFY=True, RECON=False, EXIT_CHECKS=3, AUDITS=1):
       answer = asyncio.run(agent.run())
-    return agent, answer, briefs
+    return agent, answer, sent
 
-  def test_digest_in_the_brief_full_text_logged_and_findings_outrank_the_probe(self):
+  def test_two_phases_sources_first_then_the_designers_files_full_text_logged(self):
     defect = ("BLOCKING_DEFECTS\n1. model.ifc Bus-EW-01 | task line 41 | observed IfcElectricDistributionBoard"
               " | expected a busway segment | witness: /tmp/audit/classes.py printed 'Bus-EW-01 IFCELECTRIC...'")
-    agent, answer, briefs = self.audited([reply(defect)])
-    self.assertEqual(serve.AUDIT_TURNS, 12)
-    self.assertIn("## Harness digest (leads from a script, not verdicts)", briefs[0])
+    agent, answer, sent = self.audited([reply("x", tool="bash"), reply("expected.md saved"), reply(defect)])
+    self.assertEqual((serve.AUDIT_TURNS, serve.AUDIT_PHASE_A_TURNS), (16, 5))
+    # phase A sees the task and the digest, never the designer's checklist or file list
+    self.assertIn("## Harness digest (leads from a script, not verdicts)", sent[0][1])
+    self.assertNotIn("/tmp/checklist.md", sent[0][1])
+    # phase B starts when the auditor stops calling tools: expected.md, then the designer's state
+    phase_b = sent[2][-1]
+    self.assertTrue(phase_b.startswith("Phase A is over. Your /tmp/audit/expected.md as saved:"))
+    self.assertIn("The designer's checklist and saved deliverables:", phase_b)
+    self.assertTrue(any(c.startswith("echo '### /tmp/checklist.md'") for c in agent.session.commands))
+    self.assertTrue(any(c.startswith("head -c 8000 /tmp/audit/expected.md") for c in agent.session.commands))
     digest_cmd = next(c for c in agent.session.commands if "DIGEST" in c)
-    self.assertIn("audit_digest", serve.DIGEST_SCRIPT[:200])
     self.assertTrue(digest_cmd.startswith("python3 - /app/files 1700000000"))
     self.assertTrue(any(l.startswith("audit n=1 text:\n") and "witness:" in l for l in agent.session.logs))
     self.assertTrue(any(c.startswith("cat >> /tmp/audit_report.md") and "Bus-EW-01" in c
                         for c in agent.session.commands))
-    sent = next(m["content"] for m in agent.messages if m["role"] == "user" and "independent reviewer" in m["content"])
-    self.assertIn("A witnessed finding outweighs the harness probe", sent)
+    findings = next(m["content"] for m in agent.messages if m["role"] == "user" and "independent reviewer" in m["content"])
+    self.assertIn("update it to the current revision; do not delete it", findings)
+    self.assertNotIn("task text governs", findings)
     self.assertEqual(answer, "done, fixed")
 
-  def test_the_witness_rule_is_in_the_auditor_prompt(self):
-    self.assertIn("Each one needs a witness", auditor.SYSTEM)
-    self.assertIn("verbatim quote of the governing clause", auditor.SYSTEM)
+  def test_phase_b_begins_after_five_turns_even_while_the_auditor_keeps_calling_tools(self):
+    _, _, sent = self.audited([reply("x", tool="bash")] * 5 + [reply("AUDIT_PASS")])
+    self.assertEqual([m[-1].startswith("Phase A is over") for m in sent], [False] * 5 + [True])
+
+  def test_the_prompt_asks_for_every_item_and_has_no_pass_by_default(self):
+    self.assertIn("write /tmp/audit/expected.md", auditor.SYSTEM)
+    self.assertIn("declared project unit", auditor.SYSTEM)
+    self.assertIn("(only when every item is VERIFIED)", auditor.SYSTEM)
+    self.assertNotIn("If no witness holds, answer AUDIT_PASS", auditor.SYSTEM)
+
+  def test_an_item_marked_blocking_blocks_even_under_a_pass(self):
+    text = "ITEM 1 | VERIFIED | totals match\nITEM 2 | BLOCKING_DEFECT | memo s6 advances without study\nAUDIT_PASS"
+    self.assertEqual(auditor.parse(text), ("defects", "ITEM 2 | BLOCKING_DEFECT | memo s6 advances without study"))
+    self.assertEqual(auditor.parse("No BLOCKING_DEFECT found.\nAUDIT_PASS"), ("pass", ""))
+
+
+class StepFramingTest(unittest.TestCase):
+
+  GOOD = (b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('x'),'2;1');\nFILE_NAME('m.ifc','',(''),(''),'','','');\n"
+          b"FILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1=IFCPROJECT('g',$,'p',$,$,$,$,$,$);\nENDSEC;\nEND-ISO-10303-21;\n")
+
+  def test_a_missing_header_line_a_bom_and_a_truncated_file_are_caught_as_text(self):
+    self.assertEqual(test_e3.probe.step_framing(self.GOOD), [])
+    self.assertEqual(test_e3.probe.step_framing(self.GOOD.replace(b"HEADER;\n", b"")), ["no HEADER;"])
+    self.assertEqual(test_e3.probe.step_framing(b"\xef\xbb\xbf" + self.GOOD), ["starts with a UTF-8 byte order mark"])
+    self.assertEqual(test_e3.probe.step_framing(self.GOOD[:self.GOOD.index(b"#1")]),
+                     ["no ENDSEC; after the data (it must follow the previous section)", "no END-ISO-10303-21;"])
+
+  def test_the_probe_counts_the_e4_civil_failure_without_ifcopenshell(self):
+    with tempfile.TemporaryDirectory() as d:
+      touch(f"{d}/model.ifc", self.GOOD.replace(b"HEADER;\n", b""))
+      env = {**os.environ, "HOME": d}
+      out = subprocess.run([sys.executable, test_e3.PROBE, "0", d], capture_output=True, text=True, check=True,
+                           env=env).stdout
+    self.assertIn("STEP framing BROKEN, IFC readers reject the file: no HEADER;", out)
+    self.assertIn("IFC files with broken STEP framing: 1", out)
+
+
+class BlankKeyTest(unittest.TestCase):
+
+  def test_a_design_row_missing_a_column_every_other_row_fills_is_a_lead(self):
+    cells = lambda r, vals: "".join(f'<c r="{c}{r}" t="inlineStr"><is><t>{v}</t></is></c>' for c, v in zip("ABC", vals) if v)
+    rows = [("item_id", "type", "cable_size")] + [(f"C0{i}", "CEDB", "500") for i in range(1, 6)] + [("C06", "OH", "")]
+    sheet = ('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+             + "".join(f'<row r="{n}">{cells(n, v)}</row>' for n, v in enumerate(rows, 1)) + "</sheetData></worksheet>")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+      z.writestr("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                 '<sheets><sheet name="Items" sheetId="1"/></sheets></workbook>')
+      z.writestr("xl/worksheets/sheet1.xml", sheet)
+    self.assertEqual(digest.blank_keys("study.xlsx", buf.getvalue()),
+                     ["study.xlsx!Items C06: cable_size is blank (5 of 6 rows fill it)"])
 
 
 class NotesTest(unittest.TestCase):

@@ -10,7 +10,9 @@ The IfcClass arguments are the IFC class names the task text mentions. Prints:
     one), and deliverable lines that cite them;
 (c) spreadsheet rows where a quantity is above 0 but the labour hours or labour cost are 0, or
     every rate and cost cell is 0;
-(d) every saved deliverable with its sheets, row counts and tables.
+(d) every saved deliverable with its sheets, row counts and tables;
+(e) E4.1: populated spreadsheet rows that leave blank a column every other row
+    fills (an incomplete design or schedule row).
 Leads only, not verdicts: the auditor confirms each one before reporting it.
 Standard library only; reads files and writes nothing.
 """
@@ -159,6 +161,26 @@ def zero_priced(label: str, data: bytes) -> list[str]:
   return out
 
 
+def blank_keys(label: str, data: bytes) -> list[str]:
+  """Rows filling at least half the columns that leave blank one filled in all but at most max(1, 10%) of the others."""
+  out = []
+  for name, rows in sheets(data):
+    if len(rows) < 4 or not rows[0]:
+      continue
+    header = rows[0]
+    filled = lambda r: sum(r.get(c) not in (None, "") for c in header)
+    body = [r for r in rows[1:] if r and next(iter(r.values()), "") not in ("", None) and 2 * filled(r) >= len(header)]
+    if len(body) < 3:
+      continue
+    for col, title in header.items():
+      blank = [r for r in body if r.get(col) in (None, "")]
+      if 0 < len(blank) <= max(1, len(body) // 10):
+        for r in blank:
+          out.append(f"{os.path.basename(label)}!{name} {next(iter(r.values()))}: {title!s} is blank"
+                     f" ({len(body) - len(blank)} of {len(body)} rows fill it)")
+  return out
+
+
 def ifc_classes(data: bytes) -> dict[str, list[str]]:
   """{IFC class: element names} for products with a name, read from the STEP text."""
   out: dict[str, list[str]] = {}
@@ -229,13 +251,21 @@ def main() -> None:
             rf"(Rev(ision)?|Amendment|Amd|Addendum)[\s_.-]*{re.escape(r)}(?![A-Za-z0-9])", line, re.I):
           hits.append(f"  {rel(p)} line {i}: {line.strip()[:160]}")
           break
-  print(f"deliverable lines that mention a superseded revision (check each cites the current one): {len(hits)}")
+  print(f"deliverable lines that mention a superseded revision (check each cites the current one; the fix is to"
+        f" update the row to the governing revision, not to delete it, unless the requirement was revoked): {len(hits)}")
   print("\n".join(hits[:20]))
 
   print("## (c) quantity above 0 with zero labour hours or cost, or zero in every cost cell")
   zeros = [z for p, d in saved if p.lower().endswith((".xlsx", ".xlsm")) for z in zero_priced(p, d)]
   print(f"rows: {len(zeros)}")
   print("\n".join("  " + z for z in zeros[:20]))
+
+  print("## (e) populated rows with a blank key column that the other rows fill")
+  blanks: dict[str, int] = {}
+  for b in (b for p, d in saved if p.lower().endswith((".xlsx", ".xlsm")) for b in blank_keys(p, d)):
+    blanks[b] = blanks.get(b, 0) + 1
+  print(f"rows: {sum(blanks.values())}")
+  print("\n".join(f"  {b}" + (f" x{n} rows" if n > 1 else "") for b, n in list(blanks.items())[:15]))
 
   print("## (d) saved deliverables (check totals against the rows they cover, and numbers across files)")
   for p, d in saved[:60]:

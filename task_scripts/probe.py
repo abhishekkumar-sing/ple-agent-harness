@@ -9,10 +9,11 @@ content is the same as at the last --changed run. --strays flags
 deliverable-format files written since START_EPOCH under STRAY_ROOTS but outside
 WORKDIR and $HOME, which the graders never read. The first line is
 `probe_time=<epoch>`; the last is `file_sanity_flags: N`, a count the harness
-acts on. E4: these are file and syntax sanity facts only, NOT the grader: they
-do not check drawing accuracy, unit conventions, connectivity or code rules, and
-where the task text states a convention (units, element classes) the task text
-governs. IFC overlaps are measured and shown but never counted as flags.
+acts on. These are file and syntax sanity facts, NOT the grader: they do not
+check drawing accuracy, connectivity or code rules. E4.1: every .ifc file has
+its ISO-10303-21 framing checked as text and, where ifcopenshell is installed,
+is validated; IFC files are measured the way standard IFC tools read them, in
+the declared project unit, and overlaps over 2 mm count as flags.
 Uses only the standard library, plus ifcopenshell, ezdxf or PyMuPDF when the
 image has them. It writes only its hash record, /tmp/.probe_hashes.json.
 """
@@ -109,10 +110,35 @@ def pdf(path: str) -> list[str]:
     return [f"{'valid' if head == b'%PDF-' else 'NOT a PDF'} header; no PDF library to count pages"]
 
 
+STEP_FRAME = (("ISO-10303-21;", r"\AISO-10303-21;"), ("HEADER;", r"^\s*HEADER;"),
+              ("FILE_DESCRIPTION", r"^\s*FILE_DESCRIPTION\s*\("), ("FILE_NAME", r"^\s*FILE_NAME\s*\("),
+              ("FILE_SCHEMA", r"^\s*FILE_SCHEMA\s*\("), ("ENDSEC; after the header", r"^\s*ENDSEC;"),
+              ("DATA;", r"^\s*DATA;"), ("ENDSEC; after the data", r"^\s*ENDSEC;"),
+              ("END-ISO-10303-21;", r"^\s*END-ISO-10303-21;"))
+
+
+def step_framing(raw: bytes) -> list[str]:
+  """Problems with the ISO-10303-21 framing of a STEP file, in file order; [] when it is sound."""
+  problems = ["starts with a UTF-8 byte order mark"] if raw.startswith(b"\xef\xbb\xbf") else []
+  text, at = raw.lstrip(b"\xef\xbb\xbf").decode("utf-8", "replace"), 0
+  for name, pattern in STEP_FRAME:
+    found = re.compile(pattern, re.M).search(text, at)
+    if not found:
+      problems.append(f"no {name}" + (" (it must follow the previous section)" if re.search(pattern, text, re.M) else ""))
+      continue
+    at = found.end()
+  return problems
+
+
 def ifc(path: str) -> list[str]:
   out = []
-  with open(path, errors="replace") as fh:
-    text = fh.read()
+  with open(path, "rb") as fh:
+    raw = fh.read()
+  text = raw.decode("utf-8", "replace")
+  framing = step_framing(raw)
+  if framing:
+    out.append("STEP framing BROKEN, IFC readers reject the file: " + "; ".join(framing))
+    DEFECTS.append(("IFC files with broken STEP framing", 1))
   units = re.findall(r"IFCSIUNIT\(\*,\.LENGTHUNIT\.,(\.\w+\.|\$),\.(\w+)\.\)", text)
   out.append("length unit: " + (", ".join(f"{p.strip('.') if p != '$' else ''}{u}" for p, u in units) or "none declared"))
   counts = {}
@@ -124,15 +150,19 @@ def ifc(path: str) -> list[str]:
   except ImportError:
     out.append("no ifcopenshell: extents and clashes not measured")
     return out
+  problems = validation(path)
+  if isinstance(problems, str):
+    return out + [f"does NOT parse in ifcopenshell: {problems}"]
+  if problems:
+    out.append(f"ifcopenshell.validate: {len(problems)} schema errors, e.g. " + " | ".join(problems[:5]))
+    DEFECTS.append(("IFC schema errors (ifcopenshell.validate)", len(problems)))
   f = ifcopenshell.open(path)
   kinds = {}
   for el in f.by_type("IfcProduct"):
     kinds[el.is_a()] = kinds.get(el.is_a(), 0) + 1
   out[1] = "product classes: " + ", ".join(f"{k}={v}" for k, v in sorted(kinds.items()))  # every product class
-  out.append("unit reading: ifcopenshell.geom scales every length, placements included, by the declared project"
-             " unit (SI metres below). If the task states another convention (e.g. placements in metres in a"
-             " millimetre file), the task governs and the extents and overlaps below are not what a grader using"
-             " that convention measures.")
+  out.append("unit reading: every length, placements included, in the file's declared project unit, as"
+             " ifcopenshell.geom and standard IFC tools (and graders built on them) read the file; SI metres below")
   no_shape = {}
   for el in f.by_type("IfcProduct"):
     if not getattr(el, "Representation", None) and (
@@ -178,6 +208,20 @@ def ifc(path: str) -> list[str]:
   return out
 
 
+def validation(path: str) -> list[str] | str:
+  """ifcopenshell.validate errors for the file at `path` ([] when clean), or the parse error when it does not parse."""
+  import ifcopenshell.validate
+  if os.path.getsize(path) > MAX_VALIDATE_BYTES:
+    return []  # shortcut: very large models skip schema validation, which is pure Python and slow
+  logger = ifcopenshell.validate.json_logger()
+  try:
+    ifcopenshell.validate.validate(str(path), logger)
+  except Exception as exc:  # a parse or header error raises instead of being logged
+    DEFECTS.append(("IFC files that do not parse", 1))
+    return str(exc)[:200]
+  return [str(s.get("message", s))[:160] for s in logger.statements]
+
+
 def label(el) -> str:
   """The object type of a generic proxy, which says what it stands for."""
   return f"/{el.ObjectType}" if el.is_a("IfcBuildingElementProxy") and getattr(el, "ObjectType", None) else ""
@@ -187,6 +231,7 @@ def label(el) -> str:
 # the number of solids, and their triangles (curved fittings can be dense)
 MAX_CLASH_SOLIDS = 3000
 MAX_CLASH_TRIANGLES = 300_000
+MAX_VALIDATE_BYTES = 30_000_000
 
 
 def clashes(f, tree) -> list[str]:
@@ -204,8 +249,9 @@ def clashes(f, tree) -> list[str]:
     if a.id() != b.id():
       pairs.setdefault(tuple(sorted((a.id(), b.id()))), (a, b, c))
   scope = "flow segments and fittings against all solids" if flow else "all solids"
-  out = [f"informational, under the unit reading above (not the grader's clash check, not a flag):"
-         f" self-overlaps over 2 mm ({scope}, only against what this file models): {len(pairs)}"]
+  out = [f"clashes over 2 mm in the declared units ({scope}, only against what this file models): {len(pairs)}"]
+  if pairs:
+    DEFECTS.append(("IFC clashes over 2 mm", len(pairs)))
   if flow:  # contacts are not clashes, but insulation or clearance rules can make them one
     near = tree.clash_clearance_many(flow, solids, clearance=0.025, check_all=True)
     contacts = {}

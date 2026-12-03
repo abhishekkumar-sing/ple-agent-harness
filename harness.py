@@ -45,12 +45,18 @@ default) replaces the thinking settings of notes calls, for vLLM models only.
 answer can get before it is accepted.
 E4, with `VERIFY`: the probe's count is `file_sanity_flags` (file and syntax
 sanity, not the grader), it states its IFC unit reading and lists every class,
-and IFC overlaps are shown but never counted. An audit has 12 turns, starts from
+and IFC overlaps are shown but never counted. An audit starts from
 a script's digest of leads (task_scripts/audit_digest.py), reports only
 witnessed defects, and its full text goes to the log and /tmp/audit_report.md.
 Every compaction re-sends the standing rules and /tmp/checklist.md, empty notes
 are logged raw, and a stray `<think>` counts as text when notes run without
 thinking.
+E4.1: E4 hid IFC overlaps behind the task's unit wording, and the agent then
+built a model the grader measured with 59,314 clashes. The probe now checks
+STEP framing as text, runs ifcopenshell.validate where it is installed, and
+counts clashes over 2 mm in the declared units again. An audit has 16 turns in
+two phases: sources only, writing /tmp/audit/expected.md, then the designer's
+files, every expected item VERIFIED or BLOCKING_DEFECT.
 """
 
 from __future__ import annotations
@@ -207,16 +213,19 @@ MIN_NOTES = 50  # visible characters below which a notes reply counts as empty
 PINNED_RULES = (
     "Standing rules (re-sent by the harness after every compaction):\n"
     "- Save every deliverable inside the working directory {workdir}, at the exact path and format the task names.\n"
-    "- The task text and its project documents govern: units, element classes, revisions, formats. Cite only the"
-    " current revision of each document.\n"
-    "- The harness probe reports file sanity only, not the grader; a witnessed audit finding outweighs it.\n"
+    "- The task text and its project documents govern content: element classes, decision rules, revisions, formats."
+    " Files must still read correctly in standard tools, in their declared units (IFC: ifcopenshell).\n"
+    "- Cite only the current revision of each document. Update a row that cites a superseded revision to the"
+    " current one; never delete rows to clear revision warnings, unless the requirement itself was revoked.\n"
+    "- The harness probe reports file sanity (framing, schema, clashes in declared units), not the grader.\n"
     "- Keep /tmp/checklist.md and /tmp/summary.md current; tick an item only after checking the saved file."
 )
 # E3: up to AUDITS independent audits (auditor.py) of a final answer that the probe passes, each a clean
 # conversation of at most AUDIT_TURNS turns with read-only tools; only with more than AUDIT_MIN_LEFT seconds
 # left, and an audit stops when fewer than AUDIT_STOP_LEFT remain, leaving the agent time to fix.
 AUDITS = int(os.environ.get("AUDITS") or 0)
-AUDIT_TURNS = 12  # E4: was 18; every E3 audit used all 18 turns
+AUDIT_TURNS = 16  # E4.1: phase A (sources only) then phase B (the deliverables); E4 had 12, E3 18
+AUDIT_PHASE_A_TURNS = 5
 AUDIT_MIN_LEFT = 45 * 60
 AUDIT_STOP_LEFT = 30 * 60
 AUDIT_TOOLS = ("bash", "read_file")
@@ -322,7 +331,8 @@ How to work:
 - Write each deliverable exactly where, under the name and in the format the task asks for. Write it early, then \
 improve it.
 - Produce office and binary formats (docx, xlsx, pdf, ...) with code, such as python3 and the libraries in the \
-container, so they are real files of that format.
+container, so they are real files of that format. Write IFC with ifcopenshell, never by printing STEP text, and \
+check it with ifcopenshell.validate: graders read a file the way standard tools do, in its declared units.
 - Before you finish, open every deliverable again and check that it is complete and readable.
 - You have about {minutes} minutes in total; the time left is shown after the results of your tools.
 
@@ -1329,9 +1339,11 @@ class Agent:
       state = f"(could not list them: {str(exc)[:200]})"
     digest = await self.audit_digest()
     messages = [
-        {"role": "system", "content": auditor.SYSTEM.format(workdir=self.session.workdir, turns=AUDIT_TURNS)},
-        {"role": "user", "content": auditor.brief(self.messages[1]["content"], state, digest)},
+        {"role": "system", "content": auditor.SYSTEM.format(
+            workdir=self.session.workdir, turns=AUDIT_TURNS, phase_a=AUDIT_PHASE_A_TURNS)},
+        {"role": "user", "content": auditor.brief(self.messages[1]["content"], digest)},
     ]
+    phase_b = False
     kept, self.tools = self.tools, [t for t in TOOLS if t["function"]["name"] in AUDIT_TOOLS]
     verdict, body, turn, final = "none", "", 0, ""
     try:
@@ -1340,6 +1352,9 @@ class Agent:
         if left is not None and left < AUDIT_STOP_LEFT:
           break
         last = turn == AUDIT_TURNS
+        if not phase_b and turn > AUDIT_PHASE_A_TURNS:  # E4.1: the designer's claims only after expected.md
+          messages.append({"role": "user", "content": await self.audit_phase_b(state)})
+          phase_b = True
         if last:
           messages.append({"role": "user", "content": auditor.VERDICT_NOW})
         try:  # the main loop's request path: same settings, retries and 400 remedies
@@ -1357,6 +1372,11 @@ class Agent:
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": clip(result, 8_000)})
           continue
         final = visible(reply.text)
+        if not phase_b:  # a reply ends phase A early; a verdict before phase B does not count
+          messages.append(reply.message())
+          messages.append({"role": "user", "content": await self.audit_phase_b(state)})
+          phase_b = True
+          continue
         verdict, body = auditor.parse(final)
         if verdict != "none" or last:
           break
@@ -1378,6 +1398,18 @@ class Agent:
       except taskbridge.TaskError:
         pass
     return body if verdict == "defects" else ""
+
+  async def audit_phase_b(self, state: str) -> str:
+    """The phase B message: the auditor's saved /tmp/audit/expected.md, then the designer's checklist and files."""
+    try:
+      expected = ((await self.session.exec("head -c 8000 /tmp/audit/expected.md", timeout_sec=30)).get("output")
+                  or "").strip()
+    except taskbridge.TaskError:
+      expected = ""
+    await self.session.log(f"audit phase B expected_chars={len(expected)}")
+    return auditor.PHASE_B.format(
+        expected=expected or "(not saved: list the expected items from the sources first, then check each one)",
+        state=state)
 
   async def audit_digest(self) -> str:
     """Runs audit_digest.py in the container: leads for the auditor's first turn, or "" when it fails."""
