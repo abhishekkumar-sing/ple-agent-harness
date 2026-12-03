@@ -9,7 +9,7 @@ Findings from our runs worth citing in the writeup, each with its source.
   - Under that reading it flagged `IFC clashes over 2 mm: 8890` on an early model (`agent/serve.log` line 78).
   - The agent then kept the whole file in millimetres and recorded that as a deviation. The next probe showed 13 clashes.
   - **Grader:** `valid 1.0`, `clash_count 31`, cable tray and chilled-water coverage 1.0 in every row. It failed only on the busway class.
-- **E4** (`runs/e4-nrl-qwen-1/.../data-hall-mep-routing__bjTHkhA`, commit `9ba9ee1`):
+- **E4** (`runs/e4-nrl-qwen-1/.../data-hall-mep-routing__bjTHkhA`, commit `7d94054`):
   - We had guessed the 8,890 clashes were the probe misreading a correct metre-placement model. So we made overlaps informational, and the probe said "if the task states another convention (e.g. placements in metres in a millimetre file), the task governs".
   - The probe then reported 17,600 overlaps 12 times. The agent followed the task text literally: metre translations in a millimetre file.
   - **Grader:** `clash_count 59314`, coverage 0 in rows B–F, 20 of 22 chilled-water consumers unreached, score 0.

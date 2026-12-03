@@ -1,6 +1,6 @@
 # E1 results
 
-E1 is E0.1 plus `RECON` (a workspace inventory and format rules), the compaction notes fix, and the notes backoff. The table is the first run across all four disciplines. Every run used `qwen3.8-flash-next` with `xhigh` effort, an 8,000-token thinking budget, a 32,000-token output limit, and `EXIT_CHECKS=3`. The site and MEP tasks ran on the `:3100` endpoint, at commit `3dbe1d8`, in run `e1-recon-full-1`. The electrical and structural tasks ran on `:3026`, at commit `4dc5bd8`, in run `e1-recon-full-1c`. The `:3100` server went down during `e1-recon-full-1b`, so its electrical score of 0.117 is excluded. Evidence for each run is in `runs/<run>/`.
+E1 is E0.1 plus `RECON` (a workspace inventory and format rules), the compaction notes fix, and the notes backoff. The table is the first run across all four disciplines. Every run used `qwen3.8-flash-next` with `xhigh` effort, an 8,000-token thinking budget, a 32,000-token output limit, and `EXIT_CHECKS=3`. The site and MEP tasks ran on the `:3100` endpoint, at commit `0ed1666`, in run `e1-recon-full-1`. The electrical and structural tasks ran on `:3026`, at commit `b9faf25`, in run `e1-recon-full-1c`. The `:3100` server went down during `e1-recon-full-1b`, so its electrical score of 0.117 is excluded. Evidence for each run is in `runs/<run>/`.
 
 ## Scores
 

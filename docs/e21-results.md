@@ -1,6 +1,6 @@
 # E2.1 results
 
-E2.1 is E2 plus the probe's clash and stale-script checks, the checklist seed and reminder, probes on first save and every 15 turns, and the drawing-crop and rendered-preview rules. The run is `e21-nrl-qwen-2` at commit `01fedf6` on `Qwen/Qwen3.8-Flash-Next` (`:3100`, 500k context), with `OFFLOAD_OBS=0`. Evidence is in `runs/e21-nrl-qwen-2/`. The rubric tasks ran after it as `rubric-nrl-qwen-1`, judged by the same model through the judge proxy.
+E2.1 is E2 plus the probe's clash and stale-script checks, the checklist seed and reminder, probes on first save and every 15 turns, and the drawing-crop and rendered-preview rules. The run is `e21-nrl-qwen-2` at commit `e1aa0c9` on `Qwen/Qwen3.8-Flash-Next` (`:3100`, 500k context), with `OFFLOAD_OBS=0`. Evidence is in `runs/e21-nrl-qwen-2/`. The rubric tasks ran after it as `rubric-nrl-qwen-1`, judged by the same model through the judge proxy.
 
 ## Scores
 

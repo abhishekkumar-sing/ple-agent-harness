@@ -44,15 +44,15 @@ All the runs below are diagnostics, listed in the order they ran. Evidence for e
 
 | Run | Commit | Setting | Task | Score | Input tokens | Output tokens | Runtime | Outcome |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
-| `e0-qwen-site-1` | `a1cafa4` | Upstream, `xhigh`, 16k output | site | Unmeasured | – | – | – | Harbor's firewall sidecar failed, 3 attempts |
-| `e0-qwen-site-2` | `91b0ae2` | Upstream, `xhigh`, 16k output | site | 0.000 | 54,061 | 48,340 | 5 min | Hidden reasoning used whole calls; no deliverable |
-| `e0-qwen-site-3` | `4951bbe` | E0 | site | 1.000 | 17,202,859 | 483,613 | 64 min | 17 of 17 constraints, `FEASIBLE` |
-| `e0-qwen-small-1` | `00c519b` | E0 | site | 0.000 | 1,937,112 | 139,146 | 20 min | Text answer with no tool call at step 40; no deliverable |
-| `e0-qwen-small-1` | `00c519b` | E0 | MEP | Unmeasured | – | – | – | Task image did not build: PyPI unreachable |
-| `e1-qwen-site-1` | `1237552` | E0.1 | site | 0.000 | 28,082,817 | 948,853 | 109 min | IFC written but invalid: `no_body` for all 7 buildings |
-| `e1-qwen-site-2` | `1237552` | E0.1 | site | 1.000 | 17,044,578 | 365,696 | 39 min | Passed |
-| `e1-qwen-site-3` | `1237552` | E0.1 | site | – | – | – | – | Stopped when the Claude Code session ended |
-| `e1-qwen-site-4` | `e30b0ae` | E0.1 | site | 0.000 | 36,770,524 | 517,701 | 77 min | IFC written but invalid: `SEMANTICS_INVALID`, empty storey elevations. One exit check at turn 134; the model resumed tool use |
+| `e0-qwen-site-1` | `4996c82` | Upstream, `xhigh`, 16k output | site | Unmeasured | – | – | – | Harbor's firewall sidecar failed, 3 attempts |
+| `e0-qwen-site-2` | `b28f0b0` | Upstream, `xhigh`, 16k output | site | 0.000 | 54,061 | 48,340 | 5 min | Hidden reasoning used whole calls; no deliverable |
+| `e0-qwen-site-3` | `58c754b` | E0 | site | 1.000 | 17,202,859 | 483,613 | 64 min | 17 of 17 constraints, `FEASIBLE` |
+| `e0-qwen-small-1` | `60c9846` | E0 | site | 0.000 | 1,937,112 | 139,146 | 20 min | Text answer with no tool call at step 40; no deliverable |
+| `e0-qwen-small-1` | `60c9846` | E0 | MEP | Unmeasured | – | – | – | Task image did not build: PyPI unreachable |
+| `e1-qwen-site-1` | `6febfbc` | E0.1 | site | 0.000 | 28,082,817 | 948,853 | 109 min | IFC written but invalid: `no_body` for all 7 buildings |
+| `e1-qwen-site-2` | `6febfbc` | E0.1 | site | 1.000 | 17,044,578 | 365,696 | 39 min | Passed |
+| `e1-qwen-site-3` | `6febfbc` | E0.1 | site | – | – | – | – | Stopped when the Claude Code session ended |
+| `e1-qwen-site-4` | `2fff3b6` | E0.1 | site | 0.000 | 36,770,524 | 517,701 | 77 min | IFC written but invalid: `SEMANTICS_INVALID`, empty storey elevations. One exit check at turn 134; the model resumed tool use |
 
 ### `e0-qwen-site-1`: firewall sidecar
 
