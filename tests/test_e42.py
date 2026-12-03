@@ -269,6 +269,14 @@ class AuditE42Test(unittest.TestCase):
     self.assertFalse(auditor.notes_only("ITEM 2 | BLOCKING_DEFECT | memo s6 advances; witness /tmp/audit/a.py", w))
     body = "1. /tmp/checklist.md | a\n2. /app/files/memo.docx s6 | b\nITEM 4 | BLOCKING_DEFECT | c"
     self.assertEqual(len(auditor.split_defects(body)), 3)
+    # E4.1: the heading over prose with no numbered entry is not a defect
+    self.assertEqual(auditor.split_defects("(no entries - 0 blocking defects confirmed; 31 items UNCHECKED)"), [])
+
+  def test_a_defects_heading_with_no_entries_does_not_send_the_designer_back(self):
+    text = "ITEM 1 | UNCHECKED | out of turns\nBLOCKING_DEFECTS\n(no entries - 0 blocking defects confirmed)"
+    agent, answer, _ = self.audited([reply("expected.md saved")] + [reply(text)] * 15, expected="1. rule")
+    self.assertTrue(any(l.startswith("audit n=1 verdict=none") for l in agent.session.logs))
+    self.assertFalse(any("independent reviewer" in str(m["content"]) for m in agent.messages))
 
 
 if __name__ == "__main__":

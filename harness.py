@@ -1458,10 +1458,12 @@ class Agent:
           continue
         verdict, body = auditor.parse(final)
         if verdict == "defects":  # E4.2: a defect in the designer's /tmp notes alone sends no one back
-          kept_defects = [d for d in auditor.split_defects(body) if not auditor.notes_only(d, self.session.workdir)]
-          dropped += len(auditor.split_defects(body)) - len(kept_defects)
+          entries = auditor.split_defects(body)  # numbered entries and ITEM lines only
+          kept_defects = [d for d in entries if not auditor.notes_only(d, self.session.workdir)]
+          dropped += len(entries) - len(kept_defects)
           body = "\n".join(kept_defects)
-          verdict = "defects" if kept_defects else "pass"
+          # every defect was about the notes: a pass; a heading over no entries: no verdict
+          verdict = "defects" if kept_defects else "pass" if entries else "none"
         if verdict != "none" or last:
           break
         if reply.text:

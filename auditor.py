@@ -121,8 +121,12 @@ def notes_only(entry: str, workdir: str) -> bool:
 
 
 def split_defects(body: str) -> list[str]:
-  """The defects of a BLOCKING_DEFECTS body or of ITEM lines, one string each."""
-  return [e.strip() for e in re.split(r"\n(?=\s*(?:\d+\.\s|ITEM\s))", body) if e.strip()]
+  """The defects of a BLOCKING_DEFECTS body or of ITEM lines, one string each.
+
+  Only numbered entries and ITEM lines count: E4.1 auditors wrote the heading over "(no entries ...)" prose.
+  """
+  return [e.strip() for e in re.split(r"\n(?=\s*(?:\d+\.\s|ITEM\s))", "\n" + body)
+          if re.match(r"\s*(?:\d+\.\s|ITEM\s)", e)]
 
 
 def items(text: str) -> dict[str, int]:

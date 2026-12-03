@@ -118,6 +118,7 @@ In E4.1, the civil audit blocked on a defect in the designer's `/tmp/checklist.m
   - On the last phase A turn, if `/tmp/audit/expected.md` is missing, the auditor is told to write it now. Phase B then starts by requiring it.
   - The list has 8 to 12 grade-deciding items, and phase B batches scriptable checks into one or two scripts.
   - A defect whose target is a `/tmp` path other than `/tmp/audit` (the designer's notes) is dropped. Defects on a file under the workdir, a missing deliverable, or `FINAL_MESSAGE` still block. If nothing is left, the verdict is a pass.
+  - Only numbered defect entries and `ITEM` lines count as defects. In E4.1, five auditors wrote the heading over "(no entries …)" text and still blocked. A heading with no entries is logged as `verdict=none`.
   - The log line counts verified, defect and unchecked items and the dropped defects. Unchecked items never block.
 - **Probe.** The IFC section lists each class's lowest underside (world z, with the lowest element's name), for clear-height and headroom rules.
 - **Final message.** Text streamed before a cancel replaces a saved fallback only in the wrap-up call (no tools), in a continued long answer, or when no fallback is saved.
