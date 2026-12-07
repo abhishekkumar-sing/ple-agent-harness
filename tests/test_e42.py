@@ -4,6 +4,7 @@ the partial final message guard and stub notes."""
 import asyncio
 import functools
 import json
+import os
 import types
 import unittest
 from unittest import mock
@@ -277,6 +278,38 @@ class AuditE42Test(unittest.TestCase):
     agent, answer, _ = self.audited([reply("expected.md saved")] + [reply(text)] * 15, expected="1. rule")
     self.assertTrue(any(l.startswith("audit n=1 verdict=none") for l in agent.session.logs))
     self.assertFalse(any("independent reviewer" in str(m["content"]) for m in agent.messages))
+
+
+class VerdictLineTest(unittest.TestCase):
+  """E4.2.1: the E4.2 civil auditor deliberated in its reply ("must I output BLOCKING_DEFECTS?") and ended
+  with AUDIT_PASS alone on a line; the old parser read 5,630 characters of defects from the prose."""
+
+  CIVIL = open(os.path.join(os.path.dirname(__file__), "fixtures", "e42_civil_audit.txt")).read()
+
+  def test_the_civil_reply_is_its_closing_pass(self):
+    self.assertIn("BLOCKING_DEFECTS", self.CIVIL)  # in the deliberation, never alone on a line
+    self.assertEqual(auditor.parse(self.CIVIL), ("pass", ""))
+
+  def test_verified_and_unchecked_lines_under_a_defects_marker_are_not_defects(self):
+    text = ("BLOCKING_DEFECTS\n1. Setback 18 m — VERIFIED: computed from all building polygons\n"
+            "2. **Noise 5.1** | UNCHECKED | no LOS script\nITEM 3 | VERIFIED | coverage 13.88 %")
+    self.assertEqual(auditor.split_defects(auditor.parse(text)[1]), [])
+    real = "BLOCKING_DEFECTS\n1. model.ifc RD_SPUR | 2.3 | observed crosses BRM | expected clear | witness: a.py"
+    self.assertEqual(len(auditor.split_defects(auditor.parse(real)[1])), 1)
+
+  def test_markers_count_only_alone_on_a_line_and_the_last_one_wins(self):
+    self.assertEqual(auditor.parse("Must I output BLOCKING_DEFECTS? No.\n**AUDIT_PASS**"), ("pass", ""))
+    self.assertEqual(auditor.parse("If any item fails I write AUDIT_PASS? no"), ("none", ""))
+    self.assertEqual(auditor.parse("AUDIT_PASS\nwait, recheck\nNO_VERDICT"), ("none", ""))
+    self.assertEqual(auditor.parse("## BLOCKING_DEFECTS:\n1. a.xlsx C4 | s | o | e | w"),
+                     ("defects", "1. a.xlsx C4 | s | o | e | w"))
+    self.assertIn("NO_VERDICT", auditor.SYSTEM)
+
+  def test_no_verdict_ends_the_audit_and_accepts_the_answer(self):
+    agent, answer, sent = AuditE42Test.audited(
+        self, [reply("expected.md saved"), reply("ITEM 1 | UNCHECKED | no time\nNO_VERDICT")], expected="1. rule")
+    self.assertTrue(any(l.startswith("audit n=1 verdict=none turns=2") for l in agent.session.logs))
+    self.assertEqual(answer, "done, checked")
 
 
 if __name__ == "__main__":

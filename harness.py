@@ -1464,7 +1464,7 @@ class Agent:
           body = "\n".join(kept_defects)
           # every defect was about the notes: a pass; a heading over no entries: no verdict
           verdict = "defects" if kept_defects else "pass" if entries else "none"
-        if verdict != "none" or last:
+        if verdict != "none" or last or auditor.MARKER.search(final):  # E4.2.1: NO_VERDICT is an answer
           break
         if reply.text:
           messages.append(reply.message())

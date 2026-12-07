@@ -139,6 +139,8 @@ def ifc(path: str) -> list[str]:
   if framing:
     out.append("STEP framing BROKEN, IFC readers reject the file: " + "; ".join(framing))
     DEFECTS.append(("IFC files with broken STEP framing", 1))
+    # E4.2.1: printed now too, so a later crash in ifcopenshell.geom (exit 139) cannot hide it
+    print(f"{path}: STEP framing BROKEN, IFC readers reject the file: " + "; ".join(framing), flush=True)
   units = re.findall(r"IFCSIUNIT\(\*,\.LENGTHUNIT\.,(\.\w+\.|\$),\.(\w+)\.\)", text)
   out.append("length unit: " + (", ".join(f"{p.strip('.') if p != '$' else ''}{u}" for p, u in units) or "none declared"))
   counts = {}
@@ -354,6 +356,7 @@ def main() -> None:
         found.append(p)
   if changed:
     found = unchanged_skipped(sorted(set(found)))
+  sys.stdout.reconfigure(line_buffering=True)  # E4.2.1: what was measured survives a segfault
   print(f"probe_time={int(time.time())}")
   if not found:
     print("no deliverable-format files (.ifc .dxf .xlsx .csv .pdf .docx .zip) changed since the last probe")

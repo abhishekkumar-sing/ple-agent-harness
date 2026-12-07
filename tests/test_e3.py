@@ -85,7 +85,9 @@ class AuditorTest(unittest.TestCase):
     self.assertEqual(auditor.parse("All checks hold.\nAUDIT_PASS"), ("pass", ""))
     self.assertEqual(auditor.parse("BLOCKING_DEFECTS\n1. memo.docx | C-8 | observed 14 EA | expected 10 EA"),
                      ("defects", "1. memo.docx | C-8 | observed 14 EA | expected 10 EA"))
-    self.assertEqual(auditor.parse("AUDIT_PASS? no: BLOCKING_DEFECTS 1. x | y | 1 | 2")[0], "defects")
+    self.assertEqual(auditor.parse("Draft AUDIT_PASS? no.\nBLOCKING_DEFECTS: 1. x | y | 1 | 2")[0], "defects")
+    # E4.2.1: a marker inside a sentence is not a verdict
+    self.assertEqual(auditor.parse("AUDIT_PASS? no: BLOCKING_DEFECTS 1. x | y | 1 | 2")[0], "none")
     self.assertEqual(auditor.parse("I looked at the files."), ("none", ""))
     self.assertEqual(auditor.parse("BLOCKING_DEFECTS"), ("none", ""))  # a heading with no defect
 

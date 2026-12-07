@@ -132,6 +132,15 @@ In E4.1, the civil audit blocked on a defect in the designer's `/tmp/checklist.m
 - **Notes.** Every set of notes ends with a `## Hard Side Constraints & Negative Rules` section. It copies verbatim the prohibitions, the open and closed items, the clearance minimums and limits with units, and any required exact wording.
 - **Launcher.** `kit check` runs with `--cancel-test`.
 
+## E4.2.1 audit verdict lines
+
+In E4.2 the civil auditor deliberated in its reply ("must I output BLOCKING_DEFECTS?") and ended with `AUDIT_PASS`; the parser read the earlier mention as 5,630 characters of defects. Now:
+
+- A verdict is the last marker at the start of a line: `BLOCKING_DEFECTS`, `AUDIT_PASS` or `NO_VERDICT`, alone or followed by a colon. A marker inside a sentence is ignored.
+- Under `BLOCKING_DEFECTS`, numbered and `ITEM` lines marked `VERIFIED` or `UNCHECKED` are not defects. When none remain, the log says `verdict=none` and the answer is accepted.
+- The prompt adds `NO_VERDICT` for "no defect confirmed, some items unchecked". Any marker ends the audit.
+- The probe line-buffers its output and prints broken STEP framing at once, so a segfault in `ifcopenshell.geom` (exit 139, seen 11 times on the E4.2 MEP model) cannot hide it or the files measured before it.
+
 ## Run the E0 pilot
 
 After the offline checks, run the real Qwen pilot with a new run name. The launcher first runs `scripts/preflight.py`, which sends one request with the entry's reasoning settings and stops on a 400, stops when Docker has less memory than a selected task needs, and warns when pypi.org is unreachable for a task image that installs packages. The launcher prepares a checkout of the committed entry under ignored `runs/entries/`, runs `kit check`, then runs the evaluator with a single trial at a time. It writes the evaluator results, a score and usage TSV, and the harness and kit revisions under `runs/<run-name>/`. Use the sibling PLE kit and downloaded dataset as read-only inputs.

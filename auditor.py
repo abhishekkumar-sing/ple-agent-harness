@@ -56,9 +56,11 @@ section or line) plus the conflicting or missing deliverable text, both read fro
 is reported as UNCHECKED, never as VERIFIED. Style, wording, preferences and opinions are not defects.
 - Finish with the item list, one line per item of /tmp/audit/expected.md:
 ITEM <n> | VERIFIED | <what you checked>   or   ITEM <n> | BLOCKING_DEFECT | <witness>   or   ITEM <n> | UNCHECKED | <why>
-then exactly one of:
+then exactly one of these markers, alone on its own line:
 AUDIT_PASS
 (only when every item is VERIFIED), or
+NO_VERDICT
+(no defect confirmed but some items UNCHECKED; never write BLOCKING_DEFECTS without a confirmed defect), or
 BLOCKING_DEFECTS
 1. <file and cell, row or element> | <task line or document and clause> | observed <value> | expected <value> \
 | witness: <script and its output line, or the quoted clause and the deliverable text>
@@ -84,7 +86,8 @@ NOT_SAVED = (
 
 VERDICT_NOW = (
     "Stop checking now. List each item of /tmp/audit/expected.md as VERIFIED, BLOCKING_DEFECT or UNCHECKED, then"
-    " answer AUDIT_PASS (only if every item is VERIFIED) or BLOCKING_DEFECTS followed by the numbered defects you"
+    " answer, alone on its own line, AUDIT_PASS (only if every item is VERIFIED), NO_VERDICT (no confirmed defect"
+    " but some items UNCHECKED) or BLOCKING_DEFECTS followed by the numbered defects you"
     " have confirmed, each with its witness (file and cell or element | source | observed | expected | witness)."
     " No tool calls."
 )
@@ -125,8 +128,16 @@ def split_defects(body: str) -> list[str]:
 
   Only numbered entries and ITEM lines count: E4.1 auditors wrote the heading over "(no entries ...)" prose.
   """
-  return [e.strip() for e in re.split(r"\n(?=\s*(?:\d+\.\s|ITEM\s))", "\n" + body)
-          if re.match(r"\s*(?:\d+\.\s|ITEM\s)", e)]
+  entries = [e.strip() for e in re.split(r"\n(?=\s*(?:\d+\.\s|ITEM\s))", "\n" + body)
+              if re.match(r"\s*(?:\d+\.\s|ITEM\s)", e)]
+  return [e for e in entries if not checked(e)]
+
+
+def checked(entry: str) -> bool:
+  """E4.2.1: a numbered or ITEM line whose status is VERIFIED or UNCHECKED, which is not a defect."""
+  first = entry.splitlines()[0]
+  return "BLOCKING_DEFECT" not in first and bool(
+      re.match(r"\s*(?:\d+\.|ITEM\s*\d+)[^\n]{0,160}?(?:\||—|–|-|:)\s*\**(VERIFIED|UNCHECKED)\b", first))
 
 
 def items(text: str) -> dict[str, int]:
@@ -135,19 +146,25 @@ def items(text: str) -> dict[str, int]:
   return {s: found.count(s) for s in ("VERIFIED", "BLOCKING_DEFECT", "UNCHECKED")}
 
 
+# a verdict marker at the start of its line, alone or followed by a colon and the first defect
+MARKER = re.compile(r"^[\s#*_`>]*(BLOCKING_DEFECTS|AUDIT_PASS|NO_VERDICT)[\s*_`]*(?::([^\n]*))?$", re.M)
+
+
 def parse(text: str) -> tuple[str, str]:
   """Returns ("defects", the defect list), ("pass", "") or ("none", "") for a reply without a verdict.
 
-  BLOCKING_DEFECTS wins over AUDIT_PASS when both appear: a reply that names a
-  defect is never read as a pass.
+  E4.2.1: the verdict is the last line holding only a marker (BLOCKING_DEFECTS, AUDIT_PASS or NO_VERDICT),
+  never a marker inside prose such as "must I output BLOCKING_DEFECTS?". Item lines marked BLOCKING_DEFECT
+  block under any verdict.
   """
-  found = re.search(r"BLOCKING_DEFECTS\s*:?\s*(.*)", text, re.S)
-  if found:
-    body = found.group(1).strip()
+  markers = list(MARKER.finditer(text))
+  last = markers[-1] if markers else None
+  if last and last.group(1) == "BLOCKING_DEFECTS":
+    body = ((last.group(2) or "") + text[last.end():]).strip()
     return ("defects", body) if body else ("none", "")
   items = [line.strip() for line in text.splitlines() if re.search(r"\|\s*BLOCKING_DEFECT\s*\|", line)]
   if items:  # E4.1: item lines marked BLOCKING_DEFECT block even under a stray AUDIT_PASS
     return "defects", "\n".join(items)
-  if re.search(r"\bAUDIT_PASS\b", text):
+  if last and last.group(1) == "AUDIT_PASS":
     return "pass", ""
   return "none", ""
