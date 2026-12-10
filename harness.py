@@ -135,6 +135,8 @@ print("missing:", " ".join(m for m in mods if not importlib.util.find_spec(m)) o
 PY
 echo "## Command-line tools"
 for c in libreoffice soffice ssconvert pdftotext pandoc gmsh freecadcmd IfcConvert; do command -v "$c" >/dev/null && printf '%s ' "$c"; done; echo
+echo "## Drawings and images (E5: read cropped tiles of title blocks, schedules, legends and plan areas before taking counts or coordinates from them)"
+for r in """ + RECON_ROOTS + r"""; do [ -d "$r" ] && find "$r" -maxdepth 7 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.tif' -o -iname '*.tiff' -o -iname '*.pdf' -o -iname '*.dxf' -o -iname '*.dwg' \) -not -path '*/output/*' -not -path '*/submission/*' 2>/dev/null; done | sort -u | head -60
 # examples, revisions, then the file list last, so clipping cuts only the list
 python3 - 9000 """ + RECON_ROOTS + """ <<'INVENTORY'
 """ + (Path(__file__).parent / "task_scripts" / "inventory.py").read_text() + """
@@ -181,6 +183,12 @@ not XLOOKUP, LET or FILTER.
 edit breaks it.
 - If the task offers its own tools, use them early to read the records they hold (messages, logs, databases, \
 documents), and add what governs the work to your checklist.
+- Answer more than the literal question: read every project-specific equipment, schedule, wiring and commissioning \
+record, check each installed or specified item against the governing code and edition the task or its documents \
+cite (cable type for its location, corrosion protection outdoors, ratings), and report each breach with its \
+record and clause.
+- State every condition, basis and number the work depends on explicitly in the deliverable ("condition X: met, \
+because Y; value Z from file and clause"), not only by implication.
 - Save every deliverable inside your working directory, at the exact path the task names; the graders read \
 nothing outside it. Keep /tmp/summary.md current as deliverables are finished: each deliverable's path, what it \
 holds and the key results. If the run ends early, it becomes your final message."""
@@ -198,6 +206,8 @@ CHECKLIST_SEED = """# Checklist: tick an item ([x]) only after checking it in th
 - [ ] list each requirement here
 ## Input facts (value, unit, source file and clause)
 - [ ] list each fact you rely on here
+## Project records: each installed or specified item (equipment, cable and wiring, materials) x the governing code and edition it must meet
+- [ ] list each item from the project's equipment, schedule and commissioning records with its code check (write n/a if the task has no such records)
 ## Final checks on the saved files
 - [ ] every deliverable re-opened with an independent reader and measured
 """
@@ -238,11 +248,15 @@ PINNED_RULES = (
 # E3: up to AUDITS independent audits (auditor.py) of a final answer that the probe passes, each a clean
 # conversation of at most AUDIT_TURNS turns with read-only tools; only with more than AUDIT_MIN_LEFT seconds
 # left, and an audit stops when fewer than AUDIT_STOP_LEFT remain, leaving the agent time to fix.
+# E5: 15 and 8 minutes, and AUDIT_FAST_TURNS when it starts with under 30 minutes left.
 AUDITS = int(os.environ.get("AUDITS") or 0)
 AUDIT_TURNS = 16  # E4.1: phase A (sources only) then phase B (the deliverables); E4 had 12, E3 18
 AUDIT_PHASE_A_TURNS = 5
-AUDIT_MIN_LEFT = 45 * 60
-AUDIT_STOP_LEFT = 30 * 60
+AUDIT_MIN_LEFT = 15 * 60  # E5: was 45 min; Qwen's answers came at 12-40 min left, so only 2 of 13 were audited
+AUDIT_STOP_LEFT = 8 * 60  # E5: was 30 min (it must stay under AUDIT_MIN_LEFT)
+# E5: an audit that starts with under AUDIT_FAST_LEFT left gets a short budget
+AUDIT_FAST_LEFT = 30 * 60
+AUDIT_FAST_TURNS, AUDIT_FAST_PHASE_A = 8, 3
 AUDIT_TOOLS = ("bash", "read_file")
 # NOTES_WITHOUT_TOOLS=1 sends compaction requests with no tools at all; off by
 # default until an endpoint is shown to accept tool history without tools
@@ -269,9 +283,58 @@ DELIVERABLE_SUFFIXES = (".ifc", ".dxf", ".xlsx", ".xlsm", ".csv", ".pdf", ".docx
 MCP_HINT = (
     "\n\nThis task has its own tools (listed in the system prompt). Before designing, use them to read"
     " the records they hold, such as messages, logs, databases and documents, and add what governs"
-    " the work to /tmp/checklist.md."
+    " the work to /tmp/checklist.md. Open every project-specific equipment, schedule and commissioning"
+    " record they hold (not only its name) and check each installed item against the governing code."
 )
 WRAP_UP_SEC = 900
+# E5: hard flags (probe.py HARD: a required deliverable missing, or a file a grader cannot read) block a final
+# answer: after the exit checks, up to HARD_CHECKS more, while more than WRAP_UP_SEC are left
+HARD_CHECKS = 3
+HARD_CHECK = (
+    "The harness probe reports HARD flags (see hard_flags below): a required deliverable is missing, or a saved"
+    " file a grader cannot read (an IFC product with no tessellatable body, a shape assigned to no product, a file"
+    " that does not parse or has broken framing, formulas with no cached value, an empty file). The graders score such a file as zero."
+    " Fix every one with tools before finishing; follow any RECALC line as written. "
+)
+# E5: paths the task text names in backticks under an output folder are required deliverables
+REQUIRED_PATH = re.compile(r"`([^`\s<>{}*]+)`")
+REQUIRED_DIRS = ("output", "outputs", "submission", "deliverables")
+# E5: a periodic probe that finds no changed file still shows a missing required deliverable once this share of
+# the time has passed, at most every MISSING_WARN_TURNS turns
+MISSING_WARN_SHARE, MISSING_WARN_TURNS = 0.25, 30
+# E5: with VISION_READ_FILE, an exit check after an IFC or DXF save asks once for a rendered preview read back
+PREVIEW_CHECK = (
+    " You saved a CAD or BIM model but have not looked at a rendering of it since. Render a scaled top-down plan"
+    " and an elevation of the saved model (background and new work, 1 m grid, clearance and insulation envelopes)"
+    " to PNG in Python, read the images with read_file, and compare them with cropped tiles of the source"
+    " drawings: element counts, positions, extents and envelopes."
+)
+# E5 Phase 2: once the saved files pass (hard flags and file sanity flags 0) and a copy is kept in BEST, a task
+# with an objective gets one bounded optimization pass; the copy is restored if the files regress
+OBJECTIVE = re.compile(
+    r"\b(minimi[sz]\w*|least[- ]cost|lowest[- ](?:cost|total|price|life)|life[- ]cycle[- ]cost|LCC"
+    r"|optimi[sz]\w*|cheapest|most economical)\b", re.I)
+PHASE2_MIN_LEFT = 25 * 60
+BEST = "/tmp/best_passing"
+PHASE2 = (
+    "Your saved deliverables pass the harness checks, and the harness kept a copy of them in " + BEST + "."
+    " The task has an objective (cost, life-cycle cost or another quantity to minimize or optimize). Spend a bounded"
+    " effort on it: write the decision variables, the objective and every hard constraint from the task and its"
+    " documents into one Python script, search the feasible options (scipy.optimize, OR-Tools if installed, or an"
+    " exhaustive or discrete search over the allowed choices), and keep a change only if your constraint checks"
+    " still pass on the saved files. If any check fails or the result is not better, restore " + BEST + " (cp -a"
+    " " + BEST + "/<absolute path> back to the path). Then answer with your final summary."
+)
+PHASE2_REGRESSED = (
+    "After the optimization pass the harness probe reports flags in the saved files, so the harness restored the"
+    " last passing copy from " + BEST + ". Check the restored files and answer with your final summary."
+)
+# E5: deliverables unchanged for CONVERGE_TURNS turns after every gate passed get one FINALIZE note
+CONVERGE_TURNS = 10
+FINALIZE = (
+    "\nThe harness sees no change to your deliverables for " + str(CONVERGE_TURNS) + " turns, and every check has"
+    " passed (probe, audit, optimization). Unless something is still wrong, answer now with your final summary."
+)
 WRAP_UP = (
     "About 15 minutes are left. Stop exploring: make sure the best version of every deliverable is saved at its"
     " exact path, opens, and passes your checks, restoring your backup if a later edit broke it."
@@ -487,6 +550,17 @@ MCP_TOOLS = [
         arguments={"type": "object"},
     ),
 ]
+
+
+def required_paths(instruction: str) -> list[str]:
+  """E5: deliverable paths the task text names in backticks under an output folder, in order, once each."""
+  out = []
+  for p in REQUIRED_PATH.findall(instruction or ""):
+    parts = p.strip("/").split("/")
+    if (p.lower().endswith(DELIVERABLE_SUFFIXES + (".json", ".md", ".txt"))
+        and any(d in parts[:-1] for d in REQUIRED_DIRS) and p not in out):
+      out.append(p)
+  return out
 
 
 def clip(text: str, limit: int = TOOL_RESULT_CHARS) -> str:
@@ -1104,6 +1178,15 @@ class Agent:
     self.answered = False
     self.audits = 0  # independent audits run
     self.images: list[tuple[str, str]] = []  # E4.2: (path, data URI) read_file loaded this turn
+    # E5: required deliverable paths from the task text, the last full probe's hard flags, extra checks sent
+    self.required: list[str] = []
+    self.hard, self.hard_checks, self.missing_warned = 0, 0, -MISSING_WARN_TURNS
+    self.total_left: float | None = None
+    # E5: turn of the last IFC/DXF the probe measured, and of the last image read (preview check)
+    self.model_turn, self.image_turn, self.preview_asked = 0, 0, False
+    # E5 Phase 2: a passing copy in BEST, the optimization pass, its re-verification, convergence
+    self.best_saved, self.phase2_done, self.phase2_verify = False, False, False
+    self.last_verdict, self.converge, self.finalized = "", ("", 0), False
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -1133,6 +1216,7 @@ class Agent:
     ]
     if VERIFY:
       self.start_epoch = await self.container_time()
+      self.required, self.total_left = required_paths(self.session.instruction), left
       await self.seed_checklist()
     if RECON:
       await self.recon()
@@ -1186,6 +1270,11 @@ class Agent:
         elif visible(reply.text) and self.defect_recheck_due():
           report = await self.probe(self.start_epoch)
           due = recheck = self.defects > 0
+        elif visible(reply.text) and self.hard_recheck_due():
+          report = await self.probe(self.start_epoch)
+          due = recheck = self.hard > 0
+          if due:
+            self.hard_checks += 1
         if due:
           self.exit_checks += 1
           self.tools_since_check, nudges, head = 0, 0, ""
@@ -1195,9 +1284,14 @@ class Agent:
               f"exit_check sent={self.exit_checks} turn={self.turns}"
               f" time_left={'-' if left is None else f'{left / 60:.1f}m'}"
           )
+          preview = ""
+          if VISION_READ_FILE and self.model_turn > self.image_turn and not self.preview_asked:
+            preview, self.preview_asked = PREVIEW_CHECK, True
+            await self.session.log("preview check sent")
           self.messages.append({
               "role": "user",
-              "content": (DEFECT_CHECK if recheck else "") + EXIT_CHECK + report,
+              "content": (DEFECT_CHECK if recheck else "") + (HARD_CHECK if self.hard else "")
+              + EXIT_CHECK + preview + report,
           })
           continue
         if visible(reply.text) and self.audit_due():
@@ -1207,9 +1301,13 @@ class Agent:
             self.messages.append({"role": "user", "content": auditor.FINDINGS.format(
                 n=self.audits, defects=clip(found, 6_000))})
             continue
+        if visible(reply.text) and await self.phase2_step():
+          nudges, head = 0, ""
+          continue
         if visible(reply.text) or nudges >= 2:
           if self.exit_checks and visible(reply.text):
             await self.session.log(f"exit_check outcome=accepted_final turn={self.turns}")
+          await self.rollback_if_regressed()
           return text or self.session.final_message
         nudges += 1  # only consecutive empty turns end the run
         self.messages.append({
@@ -1243,6 +1341,9 @@ class Agent:
         )
         if read and not result.endswith("that result is still above."):
           self.reads[path] = (digest, self.messages[-1])
+        if call["name"] == "read_file" and isinstance(args, dict) and os.path.splitext(
+            str(args.get("path", "")))[1].lower() in IMAGE_TYPES:
+          self.image_turn = self.turns
       left = self.session.time_left()
       if left is not None:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
@@ -1263,6 +1364,10 @@ class Agent:
           self.messages[-1]["content"] += report
           if not self.answered:  # what the graders get if the run ends before a summary
             self.session.final_message = await self.saved_summary() or self.session.final_message
+      if VERIFY and not self.finalized and await self.converged():
+        self.finalized = True
+        self.messages[-1]["content"] += FINALIZE  # the newest message only: the cached prefix stays as it was
+        await self.session.log(f"finalize sent turn={self.turns}")
       if VERIFY and self.turns == CHECKLIST_TURN and await self.checklist_untouched():
         self.messages[-1]["content"] += "\n" + CHECKLIST_REMINDER
         await self.session.log("checklist reminder sent")
@@ -1312,7 +1417,8 @@ class Agent:
     command = (
         f"python3 - {since} {shlex.quote(self.session.workdir)}"
         f"{' --changed' if changed_only else ''} --strays {self.start_epoch or since}"
-        f" <<'PROBE'\n{PROBE_SCRIPT}\nPROBE"
+        + (f" --require {shlex.quote(json.dumps(self.required))}" if self.required else "")
+        + f" <<'PROBE'\n{PROBE_SCRIPT}\nPROBE"
     )
     try:
       result = await self.session.exec(command, timeout_sec=limit)
@@ -1326,21 +1432,134 @@ class Agent:
       output = output[stamp.end():]
     found = re.search(r"^file_sanity_flags: (\d+)", output, re.M)
     self.defects = int(found.group(1)) if found else 0
+    hard = re.search(r"^hard_flags: (\d+)", output, re.M)
+    if not changed_only:  # a changed-files probe does not re-measure the rest
+      self.hard = int(hard.group(1)) if hard else 0
+    if re.search(r"\.(ifc|dxf) \(\d+ bytes\)", output, re.I):
+      self.model_turn = self.turns
     if not found:  # E4.2: a crash (e.g. a segfault in a file reader) or a timeout is not a clean probe
       code = result.get("exit_code")
       await self.session.log(f"probe crashed: exit={code} chars={len(output)}")
       output = (output + "\n\n" if output else "") + PROBE_CRASHED.format(code=code)
-    await self.session.log(f"probe chars={len(output)} defects={self.defects}")
-    print(f"harness: probe chars={len(output)} defects={self.defects}"
+    await self.session.log(f"probe chars={len(output)} defects={self.defects} hard={self.hard}")
+    print(f"harness: probe chars={len(output)} defects={self.defects} hard={self.hard}"
           + "".join(f"\nharness:   {l}" for l in output.splitlines() if "outside the workdir" in l or l.startswith("file_sanity_flags:")),
           file=sys.stderr, flush=True)
-    if not output or (changed_only and output.startswith("no deliverable-format files")):
+    if found and not changed_only and not self.defects and not self.hard:
+      await self.snapshot()
+    missing = "REQUIRED DELIVERABLE MISSING" in output
+    if missing and changed_only and output.startswith("no deliverable-format files"):
+      if not self.missing_warn_due():
+        return ""
+      self.missing_warned = self.turns
+      await self.session.log(f"missing deliverable warning turn={self.turns}")
+    elif not output or (changed_only and output.startswith("no deliverable-format files")):
       return ""
     return (
         "\n\nThe harness measured the saved files (read-only file and syntax sanity facts, not the grader;"
         " the task text governs content, and files must read correctly in standard tools in their declared"
         " units):\n" + clip(output, 8_000)
     )
+
+  def hard_recheck_due(self) -> bool:
+    """E5: whether a final answer gets another check because hard flags remain.
+
+    After the exit checks are spent (defect_recheck_due covers the rest), up to
+    HARD_CHECKS more while more than WRAP_UP_SEC are left.
+    """
+    if not VERIFY or not self.exit_checks or not self.hard or self.hard_checks >= HARD_CHECKS:
+      return False
+    left = self.session.time_left()
+    return left is None or left > WRAP_UP_SEC
+
+  def missing_warn_due(self) -> bool:
+    """E5: whether a periodic probe shows a missing required deliverable now."""
+    if self.turns - self.missing_warned < MISSING_WARN_TURNS:
+      return False
+    left = self.session.time_left()
+    if left is None or not self.total_left:
+      return True
+    return (self.total_left - left) / self.total_left >= MISSING_WARN_SHARE
+
+  def deliverable_find(self) -> str:
+    """A find command listing deliverable-format files saved under the workdir since the start."""
+    names = " -o ".join(f"-iname '*{s}'" for s in DELIVERABLE_SUFFIXES)
+    wd = self.session.workdir.rstrip("/")
+    skip = " ".join(f"-not -path {shlex.quote(f'{wd}/{d}/*')} -not -path {shlex.quote(f'{wd}/*/{d}/*')}"
+                    for d in ("work", "tmp", "scratch", ".git", "__pycache__"))  # probe.py SKIP_DIRS, below wd
+    return (f"find {shlex.quote(wd)} -newermt @{self.start_epoch or 0} -type f"
+            f" \\( {names} \\) {skip} -print0 2>/dev/null")
+
+  async def snapshot(self) -> None:
+    """E5: keeps a copy of the passing deliverables in BEST (absolute paths below it)."""
+    try:
+      result = await self.session.exec(
+          f"rm -rf {BEST} && mkdir -p {BEST} && {self.deliverable_find()}"
+          f" | xargs -0 -r cp --parents -p -t {BEST}; find {BEST} -type f | wc -l", timeout_sec=60)
+      n = int((result.get("output") or "0").strip().splitlines()[-1] or 0)
+    except (taskbridge.TaskError, ValueError, IndexError):
+      return
+    self.best_saved = n > 0
+    await self.session.log(f"snapshot files={n} turn={self.turns}")
+
+  async def restore(self) -> int:
+    """E5: copies every file in BEST back to its path; returns how many."""
+    try:
+      result = await self.session.exec(
+          f"cd {BEST} && n=0; while IFS= read -r -d '' f; do cp -p \"$f\" \"/${{f#./}}\" && n=$((n+1));"
+          " done < <(find . -type f -print0); echo $n", timeout_sec=60)
+      return int((result.get("output") or "0").strip().splitlines()[-1] or 0)
+    except (taskbridge.TaskError, ValueError, IndexError):
+      return 0
+
+  async def rollback_if_regressed(self) -> None:
+    """E5: restores the passing copy when the last full probe found hard flags."""
+    if not VERIFY or not self.best_saved or not self.hard:
+      return
+    n = await self.restore()
+    await self.session.log(f"rollback restored={n} hard={self.hard}")
+
+  async def phase2_step(self) -> bool:
+    """E5: on a final answer, starts the optimization pass or checks its result; True when the loop goes on."""
+    if not VERIFY:
+      return False
+    if self.phase2_verify:
+      self.phase2_verify = False
+      await self.probe(self.start_epoch)
+      if self.hard or self.defects:
+        n = await self.restore()
+        await self.session.log(f"phase2 regressed: restored={n} defects={self.defects} hard={self.hard}")
+        self.hard = 0
+        self.messages.append({"role": "user", "content": PHASE2_REGRESSED})
+        return True
+      return False
+    left = self.session.time_left()
+    if (self.phase2_done or not self.best_saved or self.hard or self.defects
+        or not OBJECTIVE.search(self.session.instruction)
+        or (left is not None and left < PHASE2_MIN_LEFT)):
+      return False
+    self.phase2_done = self.phase2_verify = True
+    await self.session.log(f"phase2 sent turn={self.turns}")
+    self.messages.append({"role": "user", "content": PHASE2})
+    return True
+
+  async def converged(self) -> bool:
+    """E5: every gate passed and the deliverables' hashes unchanged for CONVERGE_TURNS turns."""
+    gates = (self.best_saved and not self.hard and not self.defects
+             and (self.audits >= AUDITS) and self.last_verdict != "defects"
+             and (self.phase2_done or not OBJECTIVE.search(self.session.instruction)))
+    if not gates:
+      self.converge = ("", 0)
+      return False
+    try:
+      result = await self.session.exec(
+          f"{self.deliverable_find()} | sort -z | xargs -0 -r sha256sum | sha256sum", timeout_sec=60)
+    except taskbridge.TaskError:
+      return False
+    digest = (result.get("output") or "").strip()
+    same = digest == self.converge[0]
+    self.converge = (digest, self.converge[1] + 1 if same else 0)
+    return bool(digest) and self.converge[1] >= CONVERGE_TURNS
 
   def defect_recheck_due(self) -> bool:
     """Whether a final answer gets another check because defects remain.
@@ -1393,7 +1612,7 @@ class Agent:
     await self.session.log(f"recon ok chars={len(output)}")
 
   def audit_due(self) -> bool:
-    """Whether a final answer gets an independent audit before it is accepted."""
+    """Whether a final answer gets an independent audit before it is accepted (E5: down to 15 min left)."""
     if not VERIFY or self.audits >= AUDITS or self.defects:
       return False
     left = self.session.time_left()
@@ -1412,23 +1631,26 @@ class Agent:
     except taskbridge.TaskError as exc:
       state = f"(could not list them: {str(exc)[:200]})"
     digest = await self.audit_digest()
+    left = self.session.time_left()
+    fast = left is not None and left < AUDIT_FAST_LEFT  # E5: a late audit gets a short budget
+    turns, phase_a = (AUDIT_FAST_TURNS, AUDIT_FAST_PHASE_A) if fast else (AUDIT_TURNS, AUDIT_PHASE_A_TURNS)
     messages = [
         {"role": "system", "content": auditor.SYSTEM.format(
-            workdir=self.session.workdir, turns=AUDIT_TURNS, phase_a=AUDIT_PHASE_A_TURNS)},
+            workdir=self.session.workdir, turns=turns, phase_a=phase_a)},
         {"role": "user", "content": auditor.brief(self.messages[1]["content"], digest)},
     ]
     phase_b = False
     kept, self.tools = self.tools, [t for t in TOOLS if t["function"]["name"] in AUDIT_TOOLS]
     verdict, body, turn, final, dropped = "none", "", 0, "", 0
     try:
-      for turn in range(1, AUDIT_TURNS + 1):
+      for turn in range(1, turns + 1):
         left = self.session.time_left()
         if left is not None and left < AUDIT_STOP_LEFT:
           break
-        last = turn == AUDIT_TURNS
-        if not phase_b and turn == AUDIT_PHASE_A_TURNS and not await self.audit_expected():
+        last = turn == turns
+        if not phase_b and turn == phase_a and not await self.audit_expected():
           messages.append({"role": "user", "content": auditor.SAVE_NOW})  # E4.2
-        if not phase_b and turn > AUDIT_PHASE_A_TURNS:  # E4.1: the designer's claims only after expected.md
+        if not phase_b and turn > phase_a:  # E4.1: the designer's claims only after expected.md
           messages.append({"role": "user", "content": await self.audit_phase_b(state)})
           phase_b = True
         if last:
@@ -1472,6 +1694,7 @@ class Agent:
     finally:
       self.tools = kept
     counts = auditor.items(final)
+    self.last_verdict = verdict
     line = (f"audit n={self.audits} verdict={verdict} turns={turn} defects_chars={len(body)}"
             f" items verified={counts['VERIFIED']} defect={counts['BLOCKING_DEFECT']}"
             f" unchecked={counts['UNCHECKED']} notes_only_dropped={dropped}")
@@ -1540,6 +1763,7 @@ class Agent:
     Returns:
       The final summary text, falling back to `self.session.final_message`.
     """
+    await self.rollback_if_regressed()  # E5: the wrap-up probe's hard flags against the passing copy
     self.messages.append({
         "role": "user",
         "content": (

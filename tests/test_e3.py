@@ -143,7 +143,7 @@ class AuditorTest(unittest.TestCase):
     self.assertEqual((answer, agent.audits), ("done, fixed", 2))
 
   def test_no_audit_without_time_or_when_off(self):
-    _, answer, streamed = self.audited([], left=40 * 60)
+    _, answer, streamed = self.audited([], left=14 * 60)  # E5: the floor is 15 minutes (it was 45)
     self.assertEqual((answer, streamed), ("done, checked", []))
     _, answer, streamed = self.audited([], audits=0)
     self.assertEqual((answer, streamed), ("done, checked", []))

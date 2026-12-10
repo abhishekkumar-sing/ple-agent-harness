@@ -1,6 +1,6 @@
 """Read-only facts about saved deliverables, run by the harness in the task container.
 
-Usage: python3 probe.py SINCE_EPOCH WORKDIR [--changed] [--strays START_EPOCH]
+Usage: python3 probe.py SINCE_EPOCH WORKDIR [--changed] [--strays START_EPOCH] [--require JSON_LIST]
 
 Reports every deliverable-format file under WORKDIR changed after SINCE_EPOCH,
 recursing into .zip archives, plus deliverable scripts newer than the outputs
@@ -8,8 +8,10 @@ beside them and the state of /tmp/checklist.md. --changed also skips files whose
 content is the same as at the last --changed run. --strays flags
 deliverable-format files written since START_EPOCH under STRAY_ROOTS but outside
 WORKDIR and $HOME, which the graders never read. The first line is
-`probe_time=<epoch>`; the last is `file_sanity_flags: N`, a count the harness
-acts on. These are file and syntax sanity facts, NOT the grader: they do not
+`probe_time=<epoch>`; then `file_sanity_flags: N`, a count the harness acts
+on, and last `hard_flags: N`, the part of it that blocks a final answer (E5).
+--require lists deliverable paths the task names (relative to WORKDIR or
+absolute); each one missing or empty is a hard flag. These are file and syntax sanity facts, NOT the grader: they do not
 check drawing accuracy, connectivity or code rules. E4.1: every .ifc file has
 its ISO-10303-21 framing checked as text and, where ifcopenshell is installed,
 is validated; IFC files are measured the way standard IFC tools read them, in
@@ -41,7 +43,16 @@ STRAY_ROOTS = ("/app", "/filesystem", "/output", "/outputs", "/workspace", "/mnt
 OUTPUT_DIRS = ("output", "submission", "deliverables")
 # products that are not solids to clash: spaces enclose everything else
 NOT_SOLIDS = ("IfcSpatialElement", "IfcOpeningElement", "IfcAnnotation", "IfcVirtualElement", "IfcGrid", "IfcPort")
+NO_BODY_OK = NOT_SOLIDS[1:]  # E5: never need a body; spatial elements are judged apart (see no_body_products)
 DEFECTS = []  # (kind, count) found while reporting
+# E5: kinds that make a deliverable unreadable or absent for a grader; they block a final answer. Schema errors
+# are not among them: site models that scored 1.0 carried 2 to 44 ifcopenshell.validate errors.
+HARD = ("IFC files with broken STEP framing", "IFC files that do not parse", "IFC with no measurable geometry", "IFC products with no tessellatable body", "IFC shapes assigned to no product",
+        "formulas with no cached value", "empty files", "required deliverables missing")
+RECALC = ("RECALC: store computed values with LibreOffice headless, e.g. `soffice --headless --calc --convert-to xlsx"
+          " --outdir /tmp/recalc FILE.xlsx && cp /tmp/recalc/FILE.xlsx FILE.xlsx`, then rebuild any archive that holds"
+          " it and probe again; if soffice is missing, write each formula with its computed value (xlsxwriter"
+          " write_formula(..., value=...)).")
 SKIP_DIRS = {"__pycache__", ".git", ".venv", "node_modules", "work", "tmp", "scratch", ".apps_data"}
 # functions Excel reads only with an _xlfn. or _xlpm. prefix in the file
 MODERN = re.compile(r"(?<![._A-Z])(XLOOKUP|XMATCH|LET|LAMBDA|FILTER|UNIQUE|SORT|SORTBY|SEQUENCE|TEXTJOIN|IFS|SWITCH|MAXIFS|MINIFS|CONCAT)\(", re.I)
@@ -70,6 +81,8 @@ def xlsx(data: bytes) -> list[str]:
         modern.update(m.upper() for m in MODERN.findall(f.text or ""))
     if uncached:
       DEFECTS.append(("formulas with no cached value", uncached))
+      if RECALC not in out:
+        out.append(RECALC)
     if errors:
       DEFECTS.append(("spreadsheet error cells", errors))
     if modern:
@@ -170,17 +183,19 @@ def ifc(path: str) -> list[str]:
     if not getattr(el, "Representation", None) and (
         not el.is_a("IfcSpatialStructureElement") or el.is_a("IfcBuilding")):
       no_shape[el.is_a()] = no_shape.get(el.is_a(), 0) + 1
+  no_body = no_body_products(f)
   # one triangulation, in world coordinates, feeds both the extents and the clash tree
   settings = ifcopenshell.geom.settings()
   settings.set("use-world-coords", True)
   it = ifcopenshell.geom.iterator(settings, f, 1)
   tree, lo, hi, by_class, shapes = ifcopenshell.geom.tree(), [float("inf")] * 3, [float("-inf")] * 3, {}, 0
-  triangles = 0
+  triangles, meshed = 0, set()
   if it.initialize():  # add_iterator alone leaves the tree empty in 0.8.4
     while True:
       shape = it.get()
       tree.add_element(shape)
       shapes += 1
+      meshed.add(shape.id)
       triangles += len(shape.geometry.faces) // 3
       v = shape.geometry.verts
       xs, ys, zs = v[0::3], v[1::3], v[2::3]
@@ -207,10 +222,56 @@ def ifc(path: str) -> list[str]:
     DEFECTS.append(("IFC with no measurable geometry", 1))
   if no_shape:
     out.append("products with no geometry: " + ", ".join(f"{k}={v}" for k, v in sorted(no_shape.items())))
+  # E5: bodies a grader cannot tessellate, as standard IFC tools read them
+  if shapes:  # only when the iterator meshed something: otherwise "no measurable geometry" above says it
+    no_body += [el for el in f.by_type("IfcProduct") if el.id() not in meshed and has_body(el)
+                and not any(el.is_a(t) for t in NO_BODY_OK)
+                and (not el.is_a("IfcSpatialElement") or el.is_a("IfcBuilding"))]
+  if no_body:
+    names = ", ".join(f"{el.is_a()} {el.Name or el.GlobalId!r}" for el in no_body[:10])
+    out.append(f"NO TESSELLATABLE BODY (Representation is NULL or does not mesh): {len(no_body)}: {names}."
+               " Give each a Body representation (IfcShapeRepresentation 'Body' with a solid) assigned to the"
+               " product's Representation attribute, then re-open the file with ifcopenshell.geom.")
+    DEFECTS.append(("IFC products with no tessellatable body", len(no_body)))
+  orphans = [s for s in f.by_type("IfcProductDefinitionShape") if not s.ShapeOfProduct]
+  if orphans:
+    out.append(f"shapes assigned to no product (IfcProductDefinitionShape with no ShapeOfProduct): {len(orphans)};"
+               " a shape counts only when a product's Representation points to it")
+    DEFECTS.append(("IFC shapes assigned to no product", len(orphans)))
   if triangles > MAX_CLASH_TRIANGLES:
     out.append(f"clash check skipped: {triangles} triangles is over {MAX_CLASH_TRIANGLES}")
   elif shapes:
     out += clashes(f, tree)
+  return out
+
+
+def has_body(el) -> bool:
+  """Whether `el` carries a 'Body' shape representation."""
+  rep = getattr(el, "Representation", None)
+  return bool(rep) and any((r.RepresentationIdentifier or "") == "Body" for r in rep.Representations or ())
+
+
+def no_body_products(f) -> list:
+  """E5: products the graders cannot mesh because Representation is NULL.
+
+  A physical product (not an opening, annotation, grid or port) or an IfcBuilding with no body, unless it
+  holds or aggregates products that have one: an assembly of bodied parts, or a building that contains bodied
+  elements as in an MEP model, is fine; a site model's building with no body and nothing bodied inside is not.
+  Other spatial elements (site, storey, space) never need a body.
+  """
+  try:
+    import ifcopenshell.util.element as util
+  except ImportError:
+    util = None
+  out = []
+  for el in f.by_type("IfcProduct"):
+    if getattr(el, "Representation", None) or any(el.is_a(t) for t in NO_BODY_OK):
+      continue
+    if el.is_a("IfcSpatialElement") and not el.is_a("IfcBuilding"):
+      continue
+    inside = util.get_decomposition(el) if util else []
+    if not any(getattr(e, "Representation", None) for e in inside):
+      out.append(el)
   return out
 
 
@@ -343,6 +404,7 @@ def main() -> None:
   args = sys.argv[1:]
   changed = "--changed" in args
   start = float(args[args.index("--strays") + 1]) if "--strays" in args else None
+  required = json.loads(args[args.index("--require") + 1]) if "--require" in args else []
   since, top = float(args[0]), os.path.realpath(args[1])
   found = []
   for root, subdirs, files in os.walk(top):
@@ -367,11 +429,28 @@ def main() -> None:
   if start is not None:
     for line in strays(STRAY_ROOTS, top, start):
       print(line)
+  for line in missing(required, top):
+    print(line)
   print(checklist())
   kinds = {}  # one count per kind, however many sheets or files it came from
   for k, n in DEFECTS:
     kinds[k] = kinds.get(k, 0) + n
   print(f"file_sanity_flags: {sum(kinds.values())}" + (" (" + "; ".join(f"{k}: {n}" for k, n in kinds.items()) + ")" if kinds else ""))
+  hard = {k: n for k, n in kinds.items() if k in HARD}
+  print(f"hard_flags: {sum(hard.values())}" + (" (" + "; ".join(f"{k}: {n}" for k, n in hard.items()) + ")" if hard else ""))
+
+
+def missing(required: list[str], top: str) -> list[str]:
+  """E5: required deliverables (paths the task names) that are absent or empty."""
+  out = []
+  for r in required:
+    p = r if os.path.isabs(r) else os.path.join(top, r)
+    if not os.path.isfile(p) or os.path.getsize(p) == 0:
+      out.append(f"REQUIRED DELIVERABLE MISSING: {p} (the task names this path; the graders score nothing without"
+                 " it). Save it now, even as a first complete version, and improve it afterwards.")
+  if out:
+    DEFECTS.append(("required deliverables missing", len(out)))
+  return out
 
 
 def unchanged_skipped(paths: list[str]) -> list[str]:

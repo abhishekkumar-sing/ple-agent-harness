@@ -37,7 +37,11 @@ every detail), each with its source (file and clause or line):
 applies, including what an inconclusive or missing input requires);
   (ii) required caveats and limitations, and which items must stay open and which may be closed;
   (iii) quantitative and spatial hard gates (limits, counts, totals, clearances, coverage, clashes), with units;
-  (iv) required files, sheets, rows and register entries, citing the current (not superseded) revisions.
+  (iv) required files, sheets, rows and register entries, citing the current (not superseded) revisions;
+  (v) code compliance of what is installed or specified (E5): open the project's equipment, schedule, wiring and \
+commissioning records and list each installed or specified item that breaches the governing code and edition the \
+task or its documents cite (cable type for its location, corrosion protection outdoors, ratings), with record and \
+clause; a reply that answers only the literal question and omits such a breach is a defect.
 - Phase B, adversarial check (the remaining turns): the harness then gives you the designer's checklist and saved \
 files. Check every item of /tmp/audit/expected.md against the saved deliverables, with code wherever a number, \
 count or geometry is involved. Put the scriptable checks together in one or two Python scripts in /tmp/audit/ \
