@@ -86,6 +86,7 @@ echo "$profile"
 git -C "$entry" diff --quiet || git -C "$entry" -c user.name=ple-launcher -c user.email=launcher@localhost \
   commit --quiet -am "Apply the run profile"
 # PLE_TRIALS tasks run at once (default 1); the preflight allows more only for 4 GB tasks
+# PLE_ATTEMPTS caps runs per task after evaluator faults (kit default 3); paid test runs use 1
 trials=${PLE_TRIALS:-1}
 preflight=(--tasks "$tasks" --tasks-dir dataset/tasks --model-base-url "$PLE_MODEL_BASE_URL" --trials "$trials")
 if [[ -f "$env_file" ]]; then preflight+=(--env-file "$env_file"); fi
@@ -94,7 +95,7 @@ if [[ -f "$env_file" ]]; then preflight+=(--env-file "$env_file"); fi
 .venv/bin/python -m kit check "$entry" "${config[@]}" --cancel-test
 status=0
 .venv/bin/python ../ple/eval/run.py "$entry" "${config[@]}" \
-  --tasks-dir dataset/tasks --tasks "$tasks" --trials "$trials" --no-export --out "$out" || status=$?
+  --tasks-dir dataset/tasks --tasks "$tasks" --trials "$trials" ${PLE_ATTEMPTS:+--attempts "$PLE_ATTEMPTS"} --no-export --out "$out" || status=$?
 if [[ -f "$out/results.json" ]]; then
   printf 'harness_commit=%s\nkit_commit=%s\n%s\n' "$harness_commit" "$kit_commit" "$profile" > "$out/e0-revisions.txt"
   .venv/bin/python scripts/summarize-e0.py "$out/results.json" --tasks "$tasks" | tee "$out/e0-summary.tsv" || {
