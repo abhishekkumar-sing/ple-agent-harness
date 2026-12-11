@@ -48,7 +48,8 @@ DEFECTS = []  # (kind, count) found while reporting
 # E5: kinds that make a deliverable unreadable or absent for a grader; they block a final answer. Schema errors
 # are not among them: site models that scored 1.0 carried 2 to 44 ifcopenshell.validate errors.
 HARD = ("IFC files with broken STEP framing", "IFC files that do not parse", "IFC with no measurable geometry", "IFC products with no tessellatable body", "IFC shapes assigned to no product",
-        "formulas with no cached value", "empty files", "required deliverables missing")
+        "formulas with no cached value", "empty files", "required deliverables missing",
+        "IFC STEP statements that do not parse", "IFC geometry with wrong STEP types")
 RECALC = ("RECALC: store computed values with LibreOffice headless, e.g. `soffice --headless --calc --convert-to xlsx"
           " --outdir /tmp/recalc FILE.xlsx && cp /tmp/recalc/FILE.xlsx FILE.xlsx`, then rebuild any archive that holds"
           " it and probe again; if soffice is missing, write each formula with its computed value (xlsxwriter"
@@ -143,6 +144,50 @@ def step_framing(raw: bytes) -> list[str]:
   return problems
 
 
+STEP_STRING = re.compile(r"'(?:[^']|'')*'")
+STEP_INSTANCE = re.compile(r"\A#\d+\s*=\s*[A-Z][A-Z0-9_]*\s*\(", re.I)
+REAL_COORDS = re.compile(r"\A#\d+\s*=\s*IFC(?:CARTESIANPOINTLIST[23]D|CARTESIANPOINT|DIRECTION)\s*\((.*)\)\Z", re.I | re.S)
+INT_TOKEN = re.compile(r"(?<![\w.#])-?\d+(?![\w.])")
+INSTANCE_START = re.compile(r"\n(?=[ \t]*#\d+\s*=)")
+INLINE_EXTRUSION = re.compile(r"\A#\d+\s*=\s*IFCEXTRUDEDAREASOLID\s*\([^,]*,[^,]*,\s*\(", re.I)
+
+
+def top_args(args: str) -> list[str]:
+  """The top-level, comma-separated attributes of one STEP instance's argument list (strings already blanked)."""
+  out, depth, start = [], 0, 0
+  for i, ch in enumerate(args):
+    depth += (ch == "(") - (ch == ")")
+    if ch == "," and depth == 0:
+      out.append(args[start:i])
+      start = i + 1
+  return out + [args[start:]]
+
+
+def step_statements(text: str) -> tuple[list[str], list[str]]:
+  """E5.1: (syntax, typing) problems a STEP reader stops at, found as text so they show without ifcopenshell."""
+  syntax, typing = [], []
+  body = STEP_STRING.sub("''", text)  # strings may hold ; ( ) or #
+  header = re.search(r"^\s*HEADER;(.*?)^\s*ENDSEC;", body, re.M | re.S)
+  for st in (s.strip() for s in (header.group(1) if header else "").split(";")):
+    if st and (len(re.findall(r"\bFILE_\w+\s*\(", st)) != 1 or st.count("(") != st.count(")")):
+      syntax.append(f"header statement not closed with ');': {st[:70]!r}")
+  data = re.search(r"^\s*DATA;(.*?)^\s*ENDSEC;", body, re.M | re.S)
+  statements = []
+  for chunk in (s.strip() for s in (data.group(1) if data else "").split(";")):
+    parts = [p.strip() for p in INSTANCE_START.split(chunk) if p.strip()]
+    if len(parts) > 1:  # instances on their own lines with no ';' between them
+      syntax.append(f"{len(parts) - 1} instance(s) not ended with ';' before {parts[1][:40]!r}")
+    statements += parts
+  for st in statements:
+    if not STEP_INSTANCE.match(st) or st.count("(") != st.count(")"):
+      syntax.append(f"not '#<number>=ENTITY(...)' with balanced brackets: {st[:70]!r}")
+    elif (m := REAL_COORDS.match(st)) and INT_TOKEN.search(m.group(1).split(")),")[0]):  # the tag list after ")),"  holds no coordinates
+      typing.append(f"integer coordinates, write 180. not 180: {st[:70]!r}")
+    elif INLINE_EXTRUSION.match(st):
+      typing.append(f"inline extrusion direction, reference an IFCDIRECTION #id: {st[:70]!r}")
+  return syntax, typing
+
+
 def ifc(path: str) -> list[str]:
   out = []
   with open(path, "rb") as fh:
@@ -154,6 +199,11 @@ def ifc(path: str) -> list[str]:
     DEFECTS.append(("IFC files with broken STEP framing", 1))
     # E4.2.1: printed now too, so a later crash in ifcopenshell.geom (exit 139) cannot hide it
     print(f"{path}: STEP framing BROKEN, IFC readers reject the file: " + "; ".join(framing), flush=True)
+  for kind, found in zip(("IFC STEP statements that do not parse", "IFC geometry with wrong STEP types"),
+                         step_statements(text)):
+    if found:
+      out.append(f"{kind.upper()}: {len(found)}, e.g. " + " | ".join(found[:3]))
+      DEFECTS.append((kind, len(found)))
   units = re.findall(r"IFCSIUNIT\(\*,\.LENGTHUNIT\.,(\.\w+\.|\$),\.(\w+)\.\)", text)
   out.append("length unit: " + (", ".join(f"{p.strip('.') if p != '$' else ''}{u}" for p, u in units) or "none declared"))
   counts = {}
@@ -164,6 +214,17 @@ def ifc(path: str) -> list[str]:
     import ifcopenshell, ifcopenshell.geom
   except ImportError:
     out.append("no ifcopenshell: extents and clashes not measured")
+    # E5.1: the orphan-shape check as text, since site-model containers have no ifcopenshell
+    body = STEP_STRING.sub("''", text)
+    shapes = set(re.findall(r"^[ \t]*#(\d+)\s*=\s*IFCPRODUCTDEFINITIONSHAPE\s*\(", body, re.M | re.I))
+    # an IfcProduct's Representation is its 7th attribute (4 of IfcRoot, ObjectType, ObjectPlacement, Representation)
+    used = {args[6].strip()[1:] for m in re.finditer(r"^[ \t]*#\d+\s*=\s*IFC\w+\s*\((.*?)\)\s*;?[ \t]*$", body, re.M | re.I)
+            if len(args := top_args(m.group(1))) > 6 and args[6].strip().startswith("#")}
+    orphans = sorted(shapes - used)
+    if orphans:
+      out.append(f"shapes assigned to no product (no instance has them as its 7th attribute, Representation): {len(orphans)};"
+                 " a shape counts only when a product's Representation points to it, not its ObjectPlacement")
+      DEFECTS.append(("IFC shapes assigned to no product", len(orphans)))
     return out
   problems = validation(path)
   if isinstance(problems, str):
@@ -396,6 +457,8 @@ def facts(name: str, path: str | None, data: bytes | None, depth: int = 0) -> li
       body = []
   except Exception as exc:  # report, never fail the probe
     body = [f"could not read: {type(exc).__name__}: {str(exc)[:200]}"]
+    if ext == ".ifc":  # E5.1: a reader that raises here raises in the grader too
+      DEFECTS.append(("IFC files that do not parse", 1))
   return lines + [f"{pad}  {b}" for b in body]
 
 

@@ -132,6 +132,54 @@ class ProbeE5Test(unittest.TestCase):
     self.assertIn("hard_flags: 0", mep)
 
 
+def load_probe():
+  import importlib.util
+  spec = importlib.util.spec_from_file_location("probe_e51", PROBE)
+  mod = importlib.util.module_from_spec(spec)
+  spec.loader.exec_module(mod)
+  return mod
+
+
+HEAD = ("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition'),'2;1');\n"
+        "FILE_NAME('m.ifc','2026-01-01',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n")
+
+
+class StepTextE51Test(unittest.TestCase):
+  """E5.1: what broke the Dec 10 Kimi and Gemma site models, found with no ifcopenshell (as in that task's container)."""
+
+  def test_kimi_dec10_model_missing_semicolons_integer_points_inline_direction(self):
+    data = ("#14=IFCCARTESIANPOINTLIST2D(((180,50),(250,50),(250,110)))\n"
+            "#21=IFCEXTRUDEDAREASOLID(#16,#20,(0.,0.,1.),9.0)\n")
+    syntax, typing = load_probe().step_statements(HEAD + data + "ENDSEC;\nEND-ISO-10303-21;\n")
+    self.assertEqual(len(syntax), 1)
+    self.assertIn("not ended with ';'", syntax[0])
+    self.assertEqual([t.split(",")[0] for t in typing], ["integer coordinates", "inline extrusion direction"])
+
+  def test_gemma_dec11_model_unclosed_header_and_named_ids(self):
+    text = HEAD.replace("'','','');\nFILE_SCHEMA", "'',''),\nFILE_SCHEMA") + "#PC0=IFCCARTESIANPOINT((1.,2.));\nENDSEC;\n"
+    syntax, typing = load_probe().step_statements(text)
+    self.assertTrue(any("header statement not closed" in s for s in syntax))
+    self.assertTrue(any("#<number>=ENTITY" in s for s in syntax))
+    self.assertEqual(typing, [])
+
+  def test_well_formed_model_and_strings_with_semicolons_are_clean(self):
+    data = ("#1=IFCCARTESIANPOINTLIST2D(((180.,50.),(2.5E2,-1.)),('a;b','c(d'));\n#2=IFCDIRECTION((0.,0.,1.));\n"
+            "#3=IFCEXTRUDEDAREASOLID(#4,#5,#2,9.);\n#6=IFCLABEL('#7=X(;');\n")
+    self.assertEqual(load_probe().step_statements(HEAD + data + "ENDSEC;\n"), ([], []))
+
+  def test_without_ifcopenshell_a_shape_in_the_placement_slot_is_unassigned(self):
+    data = ("#21=IFCPRODUCTDEFINITIONSHAPE($,$,(#20));\n#22=IFCPRODUCTDEFINITIONSHAPE($,$,(#20));\n"
+            "#14=IFCBUILDING('g',$,'DH_P1',$,$,#21,$,$,$,$,$,$,$,$);\n#15=IFCBUILDING('h',$,'GEN',$,$,$,#22,$,$,$,$,$);\n")
+    with tempfile.TemporaryDirectory() as d:
+      with open(os.path.join(d, "model.ifc"), "w") as fh:
+        fh.write(HEAD + data + "ENDSEC;\nEND-ISO-10303-21;\n")
+      out = subprocess.run([sys.executable, "-c", "import sys, runpy; sys.modules['ifcopenshell'] = None;"
+                            f" sys.argv = ['probe', '0', {d!r}]; runpy.run_path({PROBE!r}, run_name='__main__')"],
+                           capture_output=True, text=True, check=True).stdout
+    self.assertIn("no ifcopenshell", out)
+    self.assertIn("hard_flags: 1 (IFC shapes assigned to no product: 1)", out)
+
+
 class HardCheckTest(unittest.TestCase):
 
   def test_hard_flags_hold_the_answer_after_the_exit_checks(self):
