@@ -62,7 +62,7 @@ class ProbeOutputTest(unittest.TestCase):
     with tempfile.TemporaryDirectory() as d, mock.patch.object(probe, "HASHES", f"{d}/.hashes.json"):
       work = f"{d}/work"
       sheet = ('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
-               '<row r="1"><c r="A1"><f>1+1</f></c></row></sheetData></worksheet>')
+               '<row r="1"><c r="A1" t="e"><v>#REF!</v></c></row></sheetData></worksheet>')
       os.makedirs(work)
       with zipfile.ZipFile(f"{work}/book.xlsx", "w") as z:
         z.writestr("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
@@ -76,7 +76,7 @@ class ProbeOutputTest(unittest.TestCase):
       out = subprocess.run([sys.executable, PROBE, "0", work], capture_output=True, text=True, check=True,
                            env=env).stdout
     self.assertEqual((len(first), again), (1, []))
-    self.assertIn("file_sanity_flags: 3 (formulas with no cached value: 2; ", out)  # 1 per sheet, one entry
+    self.assertIn("file_sanity_flags: 3 (spreadsheet error cells: 2; ", out)  # 1 per sheet, one entry
 
 
 class AuditorTest(unittest.TestCase):

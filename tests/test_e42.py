@@ -244,10 +244,11 @@ class AuditE42Test(unittest.TestCase):
       return test_e4.AuditTest.audited(self, replies)
 
   def test_the_last_phase_a_turn_asks_to_save_and_phase_b_requires_it_first(self):
-    _, _, sent = self.audited([reply("x", tool="bash")] * 5 + [reply("AUDIT_PASS")])
-    self.assertEqual(sent[4][-1], auditor.SAVE_NOW)
-    self.assertTrue(sent[5][-1].startswith("Phase A is over"))
-    self.assertIn(auditor.NOT_SAVED, sent[5][-1])
+    a = serve.AUDIT_PHASE_A_TURNS  # E5.2: 8; SAVE_NOW follows it, never a fixed turn
+    _, _, sent = self.audited([reply("x", tool="bash")] * a + [reply("AUDIT_PASS")])
+    self.assertEqual([m[-1] == auditor.SAVE_NOW for m in sent[:a]], [False] * (a - 1) + [True])
+    self.assertTrue(sent[a][-1].startswith("Phase A is over"))
+    self.assertIn(auditor.NOT_SAVED, sent[a][-1])
 
   def test_a_defect_in_the_designers_notes_alone_is_dropped_and_counted(self):
     text = ("ITEM 1 | VERIFIED | totals match\nITEM 2 | UNCHECKED | no time\n"

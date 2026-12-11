@@ -34,7 +34,7 @@ class E5Session(VerifySession):
     if command.startswith("rm -rf " + serve.BEST):
       return {"exit_code": 0, "output": "3\n"}
     if command.startswith("cd " + serve.BEST):
-      return {"exit_code": 0, "output": "3\n"}
+      return {"exit_code": 0, "output": "0\n3\n"}
     if command.startswith("find ") and "sha256sum" in command:
       return {"exit_code": 0, "output": (self.hashes.pop(0) if len(self.hashes) > 1 else self.hashes[0]) + "  -\n"}
     return await super().exec(command, timeout_sec)
@@ -101,7 +101,7 @@ class ProbeE5Test(unittest.TestCase):
     self.assertEqual(out.count("REQUIRED DELIVERABLE MISSING"), 2)
     self.assertIn("hard_flags: 3 (empty files: 1; required deliverables missing: 2)", out)
 
-  def test_uncached_formulas_are_hard_and_get_the_recalc_recipe(self):
+  def test_uncached_formulas_warn_and_get_the_recalc_recipe_only_with_soffice(self):
     with tempfile.TemporaryDirectory() as d:
       with zipfile.ZipFile(os.path.join(d, "book.xlsx"), "w") as z:
         z.writestr("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
@@ -110,10 +110,21 @@ class ProbeE5Test(unittest.TestCase):
           z.writestr(f"xl/worksheets/sheet{n}.xml",
                      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
                      '<row r="1"><c r="A1"><f>SUM(B1:B2)</f></c></row></sheetData></worksheet>')
-      out = subprocess.run([sys.executable, PROBE, "0", d], capture_output=True, text=True, check=True).stdout
-    self.assertEqual(out.count("RECALC: "), 1)  # once per workbook, not per sheet
-    self.assertIn("hard_flags: 2 (formulas with no cached value: 2)", out)
-    self.assertIn("file_sanity_flags: 3", out)  # plus the missing checklist, which is not hard
+      bare = {**os.environ, "PATH": os.path.dirname(sys.executable)}
+      out = subprocess.run([sys.executable, PROBE, "0", d], capture_output=True, text=True, check=True, env=bare).stdout
+      os.makedirs(os.path.join(d, "bin"))
+      with open(os.path.join(d, "bin", "soffice"), "w") as fh:
+        fh.write("#!/bin/sh\n")
+      os.chmod(os.path.join(d, "bin", "soffice"), 0o755)
+      tools = {**bare, "PATH": os.path.join(d, "bin") + os.pathsep + bare["PATH"]}
+      recalc = subprocess.run([sys.executable, PROBE, "0", d], capture_output=True, text=True, check=True, env=tools).stdout
+    # E5.2: a warning, never a flag; the recipe only where soffice exists (mv-conveyance has none)
+    self.assertEqual(out.count("warning (does not block): formulas with no cached value"), 1)  # once per workbook
+    self.assertNotIn("RECALC: ", out)
+    self.assertIn("hard_flags: 0", out)
+    self.assertIn("file_sanity_flags: 1 (missing checklist: 1)", out)
+    self.assertEqual(recalc.count("RECALC: "), 1)
+    self.assertIn("hard_flags: 0", recalc)
 
   @unittest.skipUnless(
       subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True).returncode == 0,
@@ -149,26 +160,29 @@ class StepTextE51Test(unittest.TestCase):
 
   def test_kimi_dec10_model_missing_semicolons_integer_points_inline_direction(self):
     data = ("#14=IFCCARTESIANPOINTLIST2D(((180,50),(250,50),(250,110)))\n"
+            "#16=IFCDIRECTION((0.,0.,1.))\n#20=IFCDIRECTION((0.,0.,1.))\n"
             "#21=IFCEXTRUDEDAREASOLID(#16,#20,(0.,0.,1.),9.0)\n")
-    syntax, typing = load_probe().step_statements(HEAD + data + "ENDSEC;\nEND-ISO-10303-21;\n")
+    syntax, typing, _ = load_probe().step_statements(HEAD + data + "ENDSEC;\nEND-ISO-10303-21;\n")
     self.assertEqual(len(syntax), 1)
     self.assertIn("not ended with ';'", syntax[0])
     self.assertEqual([t.split(",")[0] for t in typing], ["integer coordinates", "inline extrusion direction"])
 
   def test_gemma_dec11_model_unclosed_header_and_named_ids(self):
     text = HEAD.replace("'','','');\nFILE_SCHEMA", "'',''),\nFILE_SCHEMA") + "#PC0=IFCCARTESIANPOINT((1.,2.));\nENDSEC;\n"
-    syntax, typing = load_probe().step_statements(text)
+    syntax, typing, _ = load_probe().step_statements(text)
     self.assertTrue(any("header statement not closed" in s for s in syntax))
     self.assertTrue(any("#<number>=ENTITY" in s for s in syntax))
     self.assertEqual(typing, [])
 
   def test_well_formed_model_and_strings_with_semicolons_are_clean(self):
     data = ("#1=IFCCARTESIANPOINTLIST2D(((180.,50.),(2.5E2,-1.)),('a;b','c(d'));\n#2=IFCDIRECTION((0.,0.,1.));\n"
-            "#3=IFCEXTRUDEDAREASOLID(#4,#5,#2,9.);\n#6=IFCLABEL('#7=X(;');\n")
-    self.assertEqual(load_probe().step_statements(HEAD + data + "ENDSEC;\n"), ([], []))
+            "#3=IFCEXTRUDEDAREASOLID(#4,#5,#2,9.);\n#6=IFCLABEL('#7=X(;');\n#4=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#8);\n"
+            "#5=IFCAXIS2PLACEMENT3D(#9,$,$);\n#8=IFCPOLYLINE((#9));\n#9=IFCCARTESIANPOINT((0.,0.,1.5E-16));\n")
+    self.assertEqual(load_probe().step_statements(HEAD + data + "ENDSEC;\n"), ([], [], []))
 
   def test_without_ifcopenshell_a_shape_in_the_placement_slot_is_unassigned(self):
     data = ("#21=IFCPRODUCTDEFINITIONSHAPE($,$,(#20));\n#22=IFCPRODUCTDEFINITIONSHAPE($,$,(#20));\n"
+            "#20=IFCSHAPEREPRESENTATION(#19,'Body','SweptSolid',(#19));\n#19=IFCDIRECTION((0.,0.,1.));\n"
             "#14=IFCBUILDING('g',$,'DH_P1',$,$,#21,$,$,$,$,$,$,$,$);\n#15=IFCBUILDING('h',$,'GEN',$,$,$,#22,$,$,$,$,$);\n")
     with tempfile.TemporaryDirectory() as d:
       with open(os.path.join(d, "model.ifc"), "w") as fh:
@@ -425,3 +439,93 @@ class SpendCapTest(unittest.TestCase):
       asyncio.run(agent.report(types.SimpleNamespace(usage=usage)))
       self.assertEqual(session.deadline, first)
     session.log.assert_called_once()
+
+
+class SchemaTextE52Test(unittest.TestCase):
+  """E5.2: generic STEP and IFC schema rules a geometry kernel needs, as text (Gemma and Kimi Dec 11 models)."""
+
+  def test_depth_dangling_reference_bad_values_and_required_slots(self):
+    data = ("#1=IFCCARTESIANPOINT((0.,0.,1.5E-16));\n#2=IFCDIRECTION((0.,0.,1.));\n#3=IFCAXIS2PLACEMENT3D(#1,#2,#2);\n"
+            "#4=IFCEXTRUDEDAREASOLID(#5,#3,#2,0.);\n#5=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,4.,-1.);\n"
+            "#6=IFCAXIS2PLACEMENT3D(#19,#20,#19);\n#7=IFCBUILDINGSTOREY('s',$,'S1',$,$,$,$,$,$0.000000.$);\n"
+            "#8=IFCAXIS2PLACEMENT3D($,$,$);\n#9=IFCBUILDINGSTOREY('t',$,'S2',$,$,$,$,$,$);\n")
+    syntax, typing, schema = load_probe().step_statements(HEAD + data + "ENDSEC;\n")
+    self.assertEqual([s.split(":")[0] for s in syntax], ["reference #19 to no instance", "attribute value '$0.000000.$' is not a STEP value"])
+    self.assertEqual(typing, [])  # 1.5E-16 is a real, not an integer coordinate
+    self.assertEqual([s.split(":")[0] for s in schema], ["attribute 4 must be a length above 0",
+                                                          "attribute 5 must be a length above 0", "required attribute 1 is $"])
+    # a storey with 9 of 10 attributes is not flagged: rooted entities are left out (1.0 site models had such slips)
+
+  def test_rules_follow_file_schema(self):
+    data = "#1=IFCDIRECTION((0.,0.,1.));\n#2=IFCEXTRUDEDAREASOLID(#3,$,#1,3.);\n#3=IFCCIRCLEPROFILEDEF(.AREA.,$,$,2.);\n"
+    p = load_probe()
+    self.assertEqual(p.step_statements(HEAD + data + "ENDSEC;\n")[2], [])  # IFC4: Position is optional
+    ifc2x3 = p.step_statements(HEAD.replace("'IFC4'", "'IFC2X3'") + data + "ENDSEC;\n")[2]
+    self.assertEqual([s.split(":")[0] for s in ifc2x3], ["required attribute 2 is $", "required attribute 3 is $"])
+    self.assertEqual(p.step_statements(HEAD.replace("'IFC4'", "'IFC4X3_ADD2'") + data + "ENDSEC;\n")[2], [])
+    tagged = "#1=IFCCARTESIANPOINTLIST2D(((1.,2.),(3.,4.)),('a','b'));\n"  # IFC4 ADD2 TC1 adds a TagList
+    self.assertEqual(p.step_statements(HEAD + tagged + "ENDSEC;\n"), ([], [], []))
+
+
+def workbook(path, cells):
+  os.makedirs(os.path.dirname(path), exist_ok=True)
+  with zipfile.ZipFile(path, "w") as z:
+    z.writestr("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+               '<sheets><sheet name="A" sheetId="1"/></sheets></workbook>')
+    z.writestr("xl/worksheets/sheet1.xml", '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+               f'<sheetData><row r="1">{cells}</row></sheetData></worksheet>')
+
+
+class FormulaGuardE52Test(unittest.TestCase):
+
+  def test_rollback_never_replaces_live_formulas_with_values(self):
+    with tempfile.TemporaryDirectory() as d:
+      work, best = os.path.join(d, "work"), os.path.join(d, "best")
+      live, values = '<c r="A1"><f>B1*2</f></c><c r="A2"><f>B2*2</f></c>', '<c r="A1"><v>4</v></c><c r="A2"><v>6</v></c>'
+      workbook(f"{work}/study.xlsx", live)  # current: formulas, copy: values only -> kept
+      workbook(f"{best}{work}/study.xlsx", values)
+      workbook(f"{work}/flat.xlsx", values)  # current lost its formulas, copy has them -> restored
+      workbook(f"{best}{work}/flat.xlsx", live)
+      for root, book in ((work, live), (best + work, values)):  # an archive holding the workbook -> kept
+        workbook(f"{root}/inner.xlsx", book)
+        with zipfile.ZipFile(f"{root}/submission.zip", "w") as z:
+          z.write(f"{root}/inner.xlsx", "study.xlsx")
+        os.remove(f"{root}/inner.xlsx")
+      with open(f"{work}/notes.csv", "w") as fh:
+        fh.write("broken")
+      with open(f"{best}{work}/notes.csv", "w") as fh:
+        fh.write("passing")
+      out = subprocess.run([sys.executable, "-"], input=serve.RESTORE, cwd=best, capture_output=True, text=True,
+                           check=True).stdout.split()
+      self.assertEqual(out, ["2", "2"])  # kept study.xlsx and submission.zip; restored flat.xlsx and notes.csv
+      with zipfile.ZipFile(f"{work}/study.xlsx") as z:
+        self.assertIn(b"<f>B1*2</f>", z.read("xl/worksheets/sheet1.xml"))
+      with zipfile.ZipFile(f"{work}/flat.xlsx") as z:
+        self.assertIn(b"<f>B1*2</f>", z.read("xl/worksheets/sheet1.xml"))
+      with open(f"{work}/notes.csv") as fh:
+        self.assertEqual(fh.read(), "passing")
+
+
+class ChangedHardE52Test(unittest.TestCase):
+
+  def test_a_changed_file_hard_flag_blocks_until_a_full_probe_clears_it(self):
+    step = ("/app/files/m.ifc (10 bytes)\nfile_sanity_flags: 1 (IFC STEP statements that do not parse: 1)\n"
+            "hard_flags: 1 (IFC STEP statements that do not parse: 1)")
+    session = E5Session([step, CLEAN])
+    agent = run(session, [reply(tool="bash"), reply(tool="bash"), reply("done"), reply(tool="bash"),
+                          reply("Final summary.")], PROBE_EVERY=1)
+    probes = [i for i, c in enumerate(session.commands) if c.startswith("python3 - ")]
+    snaps = [i for i, c in enumerate(session.commands) if c.startswith("rm -rf " + serve.BEST)]
+    head = lambda i: session.commands[i].split("<<")[0]  # the command line, not the script
+    self.assertIn(" --changed ", head(probes[0]))  # the short probe finds the hard flag
+    self.assertNotIn(" --changed ", head(probes[1]))  # while it stands, every file is measured
+    self.assertGreater(snaps[0], probes[1])  # no snapshot while the hard flag stood
+    tools = [m["content"] for m in agent.messages if m["role"] == "tool"]
+    self.assertIn(serve.HARD_CHECK, tools[0])
+    self.assertNotIn(serve.HARD_CHECK, tools[1])  # repaired: cleared by the full probe
+    self.assertEqual(agent.hard, 0)
+    check = next(i for i, l in enumerate(session.logs) if l.startswith("exit_check sent=1"))
+    full = [l for l in session.logs[:check] if l.startswith("probe chars=")]
+    self.assertTrue(full)  # the exit check still runs its own full probe
+    sent = next(i for i, c in enumerate(session.commands) if i > probes[1] and c.startswith("python3 - "))
+    self.assertNotIn(" --changed ", head(sent))

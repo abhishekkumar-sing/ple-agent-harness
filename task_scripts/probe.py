@@ -28,6 +28,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import time
 import tempfile
@@ -45,15 +46,19 @@ OUTPUT_DIRS = ("output", "submission", "deliverables")
 NOT_SOLIDS = ("IfcSpatialElement", "IfcOpeningElement", "IfcAnnotation", "IfcVirtualElement", "IfcGrid", "IfcPort")
 NO_BODY_OK = NOT_SOLIDS[1:]  # E5: never need a body; spatial elements are judged apart (see no_body_products)
 DEFECTS = []  # (kind, count) found while reporting
-# E5: kinds that make a deliverable unreadable or absent for a grader; they block a final answer. Schema errors
-# are not among them: site models that scored 1.0 carried 2 to 44 ifcopenshell.validate errors.
+# E5: kinds that make a deliverable unreadable or absent for a grader; they block a final answer. Most
+# ifcopenshell.validate errors are not among them (site models that scored 1.0 carried 2 to 44, mostly GlobalId
+# format), only E5.2's attribute count, required-slot and positive-length checks on common entities.
+# E5.2: formulas with no cached value are a warning, not a defect: a grader read the live formulas of an uncached
+# workbook (mv-conveyance), and the hard flag made Kimi replace formulas with values.
 HARD = ("IFC files with broken STEP framing", "IFC files that do not parse", "IFC with no measurable geometry", "IFC products with no tessellatable body", "IFC shapes assigned to no product",
-        "formulas with no cached value", "empty files", "required deliverables missing",
-        "IFC STEP statements that do not parse", "IFC geometry with wrong STEP types")
-RECALC = ("RECALC: store computed values with LibreOffice headless, e.g. `soffice --headless --calc --convert-to xlsx"
-          " --outdir /tmp/recalc FILE.xlsx && cp /tmp/recalc/FILE.xlsx FILE.xlsx`, then rebuild any archive that holds"
-          " it and probe again; if soffice is missing, write each formula with its computed value (xlsxwriter"
-          " write_formula(..., value=...)).")
+        "empty files", "required deliverables missing",
+        "IFC STEP statements that do not parse", "IFC geometry with wrong STEP types", "IFC entities that break the schema")
+RECALC = ("RECALC: soffice is installed here, so store computed values with LibreOffice headless, e.g. `soffice"
+          " --headless --calc --convert-to xlsx --outdir /tmp/recalc FILE.xlsx && cp /tmp/recalc/FILE.xlsx FILE.xlsx`,"
+          " then rebuild any archive that holds it; keep the formulas either way.")
+UNCACHED = ("warning (does not block): formulas with no cached value; keep the formulas live, never replace them"
+            " with plain values to clear this")
 SKIP_DIRS = {"__pycache__", ".git", ".venv", "node_modules", "work", "tmp", "scratch", ".apps_data"}
 # functions Excel reads only with an _xlfn. or _xlpm. prefix in the file
 MODERN = re.compile(r"(?<![._A-Z])(XLOOKUP|XMATCH|LET|LAMBDA|FILTER|UNIQUE|SORT|SORTBY|SEQUENCE|TEXTJOIN|IFS|SWITCH|MAXIFS|MINIFS|CONCAT)\(", re.I)
@@ -81,8 +86,9 @@ def xlsx(data: bytes) -> list[str]:
           uncached += 1
         modern.update(m.upper() for m in MODERN.findall(f.text or ""))
     if uncached:
-      DEFECTS.append(("formulas with no cached value", uncached))
-      if RECALC not in out:
+      if UNCACHED not in out:
+        out.append(UNCACHED)
+      if RECALC not in out and (shutil.which("soffice") or shutil.which("libreoffice")):
         out.append(RECALC)
     if errors:
       DEFECTS.append(("spreadsheet error cells", errors))
@@ -147,9 +153,55 @@ def step_framing(raw: bytes) -> list[str]:
 STEP_STRING = re.compile(r"'(?:[^']|'')*'")
 STEP_INSTANCE = re.compile(r"\A#\d+\s*=\s*[A-Z][A-Z0-9_]*\s*\(", re.I)
 REAL_COORDS = re.compile(r"\A#\d+\s*=\s*IFC(?:CARTESIANPOINTLIST[23]D|CARTESIANPOINT|DIRECTION)\s*\((.*)\)\Z", re.I | re.S)
-INT_TOKEN = re.compile(r"(?<![\w.#])-?\d+(?![\w.])")
+INT_TOKEN = re.compile(r"(?<![\w.#+-])[+-]?\d+(?![\w.])")  # E5.2: not the exponent of 1.5E-16
 INSTANCE_START = re.compile(r"\n(?=[ \t]*#\d+\s*=)")
 INLINE_EXTRUSION = re.compile(r"\A#\d+\s*=\s*IFCEXTRUDEDAREASOLID\s*\([^,]*,[^,]*,\s*\(", re.I)
+ENTITY_ARGS = re.compile(r"\A#\d+\s*=\s*([A-Z][A-Z0-9_]*)\s*\((.*)\)\Z", re.I | re.S)
+STEP_REAL = re.compile(r"[+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?")
+# E5.2: one STEP attribute value (strings blanked): $ * #id number '' .ENUM. (list) or TYPED(value)
+STEP_VALUE = re.compile(r"\$|\*|#\d+|[+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|''|\.[A-Z_][A-Z0-9_]*\.|\(.*\)|[A-Z][A-Z0-9_]*\s*\(.*\)",
+                        re.I | re.S)
+# E5.2: geometry and representation entities only, per schema: ENTITY: (attribute count, required slots,
+# IfcPositiveLengthMeasure slots), from ifcopenshell 0.8.4 schema_by_name; derived slots ('*') are not required.
+# Spatial and rooted entities (IfcSite, IfcBuilding, ...) are left out: site models that scored 1.0 had
+# IfcSite with 13 attributes and IfcBuilding with 13, which the readers accept.
+# IFC4 ADD2 TC1 files also say FILE_SCHEMA(('IFC4')) and add a TagList to the point lists
+TC1 = {"IFCCARTESIANPOINTLIST2D": 2, "IFCCARTESIANPOINTLIST3D": 2}
+SCHEMA_RULES = {
+    "IFC2X3": {
+        "IFCARBITRARYCLOSEDPROFILEDEF": (3, (0, 2), ()), "IFCAXIS2PLACEMENT2D": (2, (0,), ()),
+        "IFCAXIS2PLACEMENT3D": (3, (0,), ()), "IFCBOOLEANCLIPPINGRESULT": (3, (0, 1, 2), ()),
+        "IFCCARTESIANPOINT": (1, (0,), ()), "IFCCARTESIANTRANSFORMATIONOPERATOR3D": (5, (2,), ()),
+        "IFCCIRCLEPROFILEDEF": (4, (0, 2, 3), (3,)), "IFCCLOSEDSHELL": (1, (0,), ()), "IFCDIRECTION": (1, (0,), ()),
+        "IFCEXTRUDEDAREASOLID": (4, (0, 1, 2, 3), (3,)), "IFCFACE": (1, (0,), ()), "IFCFACEBOUND": (2, (0, 1), ()),
+        "IFCFACEOUTERBOUND": (2, (0, 1), ()), "IFCFACETEDBREP": (1, (0,), ()),
+        "IFCGEOMETRICREPRESENTATIONCONTEXT": (6, (2, 4), ()),
+        "IFCGEOMETRICREPRESENTATIONSUBCONTEXT": (10, (6, 8), ()), "IFCLOCALPLACEMENT": (2, (1,), ()),
+        "IFCMAPPEDITEM": (2, (0, 1), ()), "IFCPOLYLINE": (1, (0,), ()), "IFCPOLYLOOP": (1, (0,), ()),
+        "IFCPRODUCTDEFINITIONSHAPE": (3, (2,), ()), "IFCRECTANGLEPROFILEDEF": (5, (0, 2, 3, 4), (3, 4)),
+        "IFCREPRESENTATIONMAP": (2, (0, 1), ()), "IFCSHAPEREPRESENTATION": (4, (0, 3), ()),
+        "IFCSIUNIT": (4, (1, 3), ()), "IFCSWEPTDISKSOLID": (5, (0, 1, 3, 4), (1, 2)),
+        "IFCUNITASSIGNMENT": (1, (0,), ()),
+    },
+    "IFC4": {
+        "IFCARBITRARYCLOSEDPROFILEDEF": (3, (0, 2), ()), "IFCAXIS2PLACEMENT2D": (2, (0,), ()),
+        "IFCAXIS2PLACEMENT3D": (3, (0,), ()), "IFCBOOLEANCLIPPINGRESULT": (3, (0, 1, 2), ()),
+        "IFCCARTESIANPOINT": (1, (0,), ()), "IFCCARTESIANPOINTLIST2D": (1, (0,), ()),
+        "IFCCARTESIANPOINTLIST3D": (1, (0,), ()), "IFCCARTESIANTRANSFORMATIONOPERATOR3D": (5, (2,), ()),
+        "IFCCIRCLEPROFILEDEF": (4, (0, 3), (3,)), "IFCCLOSEDSHELL": (1, (0,), ()), "IFCDIRECTION": (1, (0,), ()),
+        "IFCEXTRUDEDAREASOLID": (4, (0, 2, 3), (3,)), "IFCFACE": (1, (0,), ()), "IFCFACEBOUND": (2, (0, 1), ()),
+        "IFCFACEOUTERBOUND": (2, (0, 1), ()), "IFCFACETEDBREP": (1, (0,), ()),
+        "IFCGEOMETRICREPRESENTATIONCONTEXT": (6, (2, 4), ()),
+        "IFCGEOMETRICREPRESENTATIONSUBCONTEXT": (10, (6, 8), ()), "IFCINDEXEDPOLYCURVE": (3, (0,), ()),
+        "IFCINDEXEDPOLYGONALFACE": (1, (0,), ()), "IFCLOCALPLACEMENT": (2, (1,), ()),
+        "IFCMAPPEDITEM": (2, (0, 1), ()), "IFCPOLYGONALFACESET": (4, (0, 2), ()), "IFCPOLYLINE": (1, (0,), ()),
+        "IFCPOLYLOOP": (1, (0,), ()), "IFCPRODUCTDEFINITIONSHAPE": (3, (2,), ()),
+        "IFCRECTANGLEPROFILEDEF": (5, (0, 3, 4), (3, 4)), "IFCREPRESENTATIONMAP": (2, (0, 1), ()),
+        "IFCSHAPEREPRESENTATION": (4, (0, 3), ()), "IFCSIUNIT": (4, (1, 3), ()),
+        "IFCSWEPTDISKSOLID": (5, (0, 1), (1, 2)), "IFCTRIANGULATEDFACESET": (5, (0, 3), ()),
+        "IFCUNITASSIGNMENT": (1, (0,), ()),
+    },
+}
 
 
 def top_args(args: str) -> list[str]:
@@ -163,9 +215,12 @@ def top_args(args: str) -> list[str]:
   return out + [args[start:]]
 
 
-def step_statements(text: str) -> tuple[list[str], list[str]]:
-  """E5.1: (syntax, typing) problems a STEP reader stops at, found as text so they show without ifcopenshell."""
-  syntax, typing = [], []
+def step_statements(text: str) -> tuple[list[str], list[str], list[str]]:
+  """E5.1: (syntax, typing, schema) problems a STEP reader or geometry kernel stops at, found as text so they
+  show without ifcopenshell. Schema checks (E5.2) run only for FILE_SCHEMA IFC2X3 or IFC4."""
+  syntax, typing, schema = [], [], []
+  named = re.search(r"FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'", text, re.I)
+  rules = SCHEMA_RULES.get(named.group(1).strip().upper() if named else "", {})
   body = STEP_STRING.sub("''", text)  # strings may hold ; ( ) or #
   header = re.search(r"^\s*HEADER;(.*?)^\s*ENDSEC;", body, re.M | re.S)
   for st in (s.strip() for s in (header.group(1) if header else "").split(";")):
@@ -178,14 +233,33 @@ def step_statements(text: str) -> tuple[list[str], list[str]]:
     if len(parts) > 1:  # instances on their own lines with no ';' between them
       syntax.append(f"{len(parts) - 1} instance(s) not ended with ';' before {parts[1][:40]!r}")
     statements += parts
+  defined = {m.group(1) for st in statements if (m := re.match(r"#(\d+)\s*=", st))}
   for st in statements:
     if not STEP_INSTANCE.match(st) or st.count("(") != st.count(")"):
       syntax.append(f"not '#<number>=ENTITY(...)' with balanced brackets: {st[:70]!r}")
-    elif (m := REAL_COORDS.match(st)) and INT_TOKEN.search(m.group(1).split(")),")[0]):  # the tag list after ")),"  holds no coordinates
+      continue
+    e = ENTITY_ARGS.match(st)
+    args = [a.strip() for a in top_args(e.group(2))] if e and e.group(2).strip() else []
+    if bad := next((a for a in args if not STEP_VALUE.fullmatch(a)), None):
+      syntax.append(f"attribute value {bad[:20]!r} is not a STEP value: {st[:70]!r}")
+      continue
+    if dangling := sorted(set(re.findall(r"#(\d+)", st.split("=", 1)[1])) - defined, key=int):
+      syntax.append(f"reference #{dangling[0]} to no instance: {st[:70]!r}")
+      continue
+    if (m := REAL_COORDS.match(st)) and INT_TOKEN.search(m.group(1).split(")),")[0]):  # the tag list after ")),"  holds no coordinates
       typing.append(f"integer coordinates, write 180. not 180: {st[:70]!r}")
     elif INLINE_EXTRUSION.match(st):
       typing.append(f"inline extrusion direction, reference an IFCDIRECTION #id: {st[:70]!r}")
-  return syntax, typing
+    if not (e and (rule := rules.get(e.group(1).upper()))):
+      continue
+    count, required, positive = rule
+    if len(args) != count and not (rules is SCHEMA_RULES["IFC4"] and TC1.get(e.group(1).upper()) == len(args)):
+      schema.append(f"{len(args)} attributes where {named.group(1)} {e.group(1).upper()} has {count}: {st[:70]!r}")
+    elif empty := [i + 1 for i in required if args[i] == "$"]:
+      schema.append(f"required attribute {', '.join(map(str, empty))} is $: {st[:70]!r}")
+    elif small := [i + 1 for i in positive if STEP_REAL.fullmatch(args[i]) and float(args[i]) <= 0]:
+      schema.append(f"attribute {', '.join(map(str, small))} must be a length above 0: {st[:70]!r}")
+  return syntax, typing, schema
 
 
 def ifc(path: str) -> list[str]:
@@ -199,8 +273,8 @@ def ifc(path: str) -> list[str]:
     DEFECTS.append(("IFC files with broken STEP framing", 1))
     # E4.2.1: printed now too, so a later crash in ifcopenshell.geom (exit 139) cannot hide it
     print(f"{path}: STEP framing BROKEN, IFC readers reject the file: " + "; ".join(framing), flush=True)
-  for kind, found in zip(("IFC STEP statements that do not parse", "IFC geometry with wrong STEP types"),
-                         step_statements(text)):
+  for kind, found in zip(("IFC STEP statements that do not parse", "IFC geometry with wrong STEP types",
+                          "IFC entities that break the schema"), step_statements(text)):
     if found:
       out.append(f"{kind.upper()}: {len(found)}, e.g. " + " | ".join(found[:3]))
       DEFECTS.append((kind, len(found)))
@@ -218,7 +292,7 @@ def ifc(path: str) -> list[str]:
     body = STEP_STRING.sub("''", text)
     shapes = set(re.findall(r"^[ \t]*#(\d+)\s*=\s*IFCPRODUCTDEFINITIONSHAPE\s*\(", body, re.M | re.I))
     # an IfcProduct's Representation is its 7th attribute (4 of IfcRoot, ObjectType, ObjectPlacement, Representation)
-    used = {args[6].strip()[1:] for m in re.finditer(r"^[ \t]*#\d+\s*=\s*IFC\w+\s*\((.*?)\)\s*;?[ \t]*$", body, re.M | re.I)
+    used = {args[6].strip()[1:] for m in re.finditer(r"^[ \t]*#\d+\s*=\s*IFC\w+\s*\((.*?)\)\s*;?[ \t\r]*$", body, re.M | re.I)
             if len(args := top_args(m.group(1))) > 6 and args[6].strip().startswith("#")}
     orphans = sorted(shapes - used)
     if orphans:

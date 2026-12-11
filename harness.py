@@ -251,8 +251,8 @@ PINNED_RULES = (
 # left, and an audit stops when fewer than AUDIT_STOP_LEFT remain, leaving the agent time to fix.
 # E5: 15 and 8 minutes, and AUDIT_FAST_TURNS when it starts with under 30 minutes left.
 AUDITS = int(os.environ.get("AUDITS") or 0)
-AUDIT_TURNS = 16  # E4.1: phase A (sources only) then phase B (the deliverables); E4 had 12, E3 18
-AUDIT_PHASE_A_TURNS = 5
+AUDIT_TURNS = 20  # E4.1: phase A (sources only) then phase B (the deliverables); E5 16, E4 12, E3 18
+AUDIT_PHASE_A_TURNS = 8  # E5.2: was 5; 2 of 3 Kimi backfeed audits ended phase A with no expected.md
 AUDIT_MIN_LEFT = 15 * 60  # E5: was 45 min; Qwen's answers came at 12-40 min left, so only 2 of 13 were audited
 AUDIT_STOP_LEFT = 8 * 60  # E5: was 30 min (it must stay under AUDIT_MIN_LEFT)
 # E5: an audit that starts with under AUDIT_FAST_LEFT left gets a short budget
@@ -294,8 +294,8 @@ HARD_CHECKS = 3
 HARD_CHECK = (
     "The harness probe reports HARD flags (see hard_flags below): a required deliverable is missing, or a saved"
     " file a grader cannot read (an IFC product with no tessellatable body, a shape assigned to no product, a file"
-    " that does not parse or has broken framing, formulas with no cached value, an empty file). The graders score such a file as zero."
-    " Fix every one with tools before finishing; follow any RECALC line as written. "
+    " that does not parse or has broken framing, an IFC entity that breaks the schema, an empty file). The graders"
+    " score such a file as zero. Fix every one with tools before finishing. "
 )
 # Paid test runs only: once the reported tokens cost SPEND_CAP_USD at SPEND_PRICES ("in,out" $ per 1M tokens),
 # the deadline moves to a minute past the finish margin, so the run wraps up and is still graded. Unset: no cap.
@@ -321,6 +321,38 @@ OBJECTIVE = re.compile(
     r"|optimi[sz]\w*|cheapest|most economical)\b", re.I)
 PHASE2_MIN_LEFT = 25 * 60
 BEST = "/tmp/best_passing"
+# E5.2: run in BEST; restores each file to /<its path> unless it is a workbook, or an archive of workbooks, whose
+# copy has fewer live formulas than the current file. Prints the kept count, then the restored count.
+RESTORE = r"""
+import io, os, re, shutil, zipfile
+BOOKS = (".xlsx", ".xlsm")
+def formulas(data, name):
+  z = zipfile.ZipFile(io.BytesIO(data))
+  if name.endswith(BOOKS):
+    return sum(len(re.findall(rb"<(?:\w+:)?f[\s>/]", z.read(n))) for n in z.namelist() if n.startswith("xl/worksheets/"))
+  return sum(formulas(z.read(n), n.lower()) for n in z.namelist() if n.lower().endswith(BOOKS))
+def count(path):
+  try:
+    with open(path, "rb") as fh:
+      return formulas(fh.read(), path.lower())
+  except Exception:
+    return None
+kept = n = 0
+for root, _, files in os.walk("."):
+  for f in files:
+    src = os.path.join(root, f)
+    dst = "/" + os.path.relpath(src, ".")
+    if f.lower().endswith(BOOKS + (".zip",)) and os.path.exists(dst):
+      old, new = count(src), count(dst)
+      if old is not None and new is not None and old < new:
+        kept += 1
+        continue
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copy2(src, dst)
+    n += 1
+print(kept)
+print(n)
+"""
 PHASE2 = (
     "Your saved deliverables pass the harness checks, and the harness kept a copy of them in " + BEST + "."
     " The task has an objective (cost, life-cycle cost or another quantity to minimize or optimize). Spend a bounded"
@@ -1364,8 +1396,12 @@ class Agent:
           and str(a.get("path", "")).lower().endswith(DELIVERABLE_SUFFIXES)
           for c, a in zip(reply.calls.values(), arguments))
       if VERIFY and not self.wrapped_up and (first_save or self.turns % PROBE_EVERY == 0):
-        report = await self.probe(self.last_probe_epoch or self.start_epoch, changed_only=True)
+        # E5.2: while hard flags stand, the periodic probe measures every file, so a repair clears them
+        report = await (self.probe(self.start_epoch) if self.hard
+                        else self.probe(self.last_probe_epoch or self.start_epoch, changed_only=True))
         self.saved_deliverable |= bool(report)
+        if report and self.hard:
+          report = "\n\n" + HARD_CHECK + report
         if report:
           self.messages[-1]["content"] += report
           if not self.answered:  # what the graders get if the run ends before a summary
@@ -1461,6 +1497,8 @@ class Agent:
       await self.session.log(f"missing deliverable warning turn={self.turns}")
     elif not output or (changed_only and output.startswith("no deliverable-format files")):
       return ""
+    if changed_only and hard:  # E5.2: a changed file's hard flag blocks too; the next full probe re-measures
+      self.hard = max(self.hard, int(hard.group(1)))
     return (
         "\n\nThe harness measured the saved files (read-only file and syntax sanity facts, not the grader;"
         " the task text governs content, and files must read correctly in standard tools in their declared"
@@ -1509,14 +1547,19 @@ class Agent:
     await self.session.log(f"snapshot files={n} turn={self.turns}")
 
   async def restore(self) -> int:
-    """E5: copies every file in BEST back to its path; returns how many."""
+    """E5: copies every file in BEST back to its path; returns how many.
+
+    E5.2: a workbook (or an archive holding workbooks) whose copy has fewer live formulas than the current file
+    stays as it is: a copy that passed by replacing formulas with values is not a better version.
+    """
     try:
-      result = await self.session.exec(
-          f"cd {BEST} && n=0; while IFS= read -r -d '' f; do cp -p \"$f\" \"/${{f#./}}\" && n=$((n+1));"
-          " done < <(find . -type f -print0); echo $n", timeout_sec=60)
-      return int((result.get("output") or "0").strip().splitlines()[-1] or 0)
-    except (taskbridge.TaskError, ValueError, IndexError):
+      result = await self.session.exec(f"cd {BEST} && python3 - <<'RESTORE'\n{RESTORE}\nRESTORE", timeout_sec=60)
+      kept, n = (int(x) for x in (result.get("output") or "").strip().splitlines()[-2:])
+    except (taskbridge.TaskError, ValueError):
       return 0
+    if kept:
+      await self.session.log(f"restore kept {kept} file(s) with more live formulas than the copy")
+    return n
 
   async def rollback_if_regressed(self) -> None:
     """E5: restores the passing copy when the last full probe found hard flags."""

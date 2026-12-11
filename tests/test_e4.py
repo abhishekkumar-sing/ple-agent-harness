@@ -133,7 +133,7 @@ class AuditTest(unittest.TestCase):
     defect = ("BLOCKING_DEFECTS\n1. model.ifc Bus-EW-01 | task line 41 | observed IfcElectricDistributionBoard"
               " | expected a busway segment | witness: /tmp/audit/classes.py printed 'Bus-EW-01 IFCELECTRIC...'")
     agent, answer, sent = self.audited([reply("x", tool="bash"), reply("expected.md saved"), reply(defect)])
-    self.assertEqual((serve.AUDIT_TURNS, serve.AUDIT_PHASE_A_TURNS), (16, 5))
+    self.assertEqual((serve.AUDIT_TURNS, serve.AUDIT_PHASE_A_TURNS), (20, 8))
     # phase A sees the task and the digest, never the designer's checklist or file list
     self.assertIn("## Harness digest (leads from a script, not verdicts)", sent[0][1])
     self.assertNotIn("/tmp/checklist.md", sent[0][1])
@@ -153,9 +153,10 @@ class AuditTest(unittest.TestCase):
     self.assertNotIn("task text governs", findings)
     self.assertEqual(answer, "done, fixed")
 
-  def test_phase_b_begins_after_five_turns_even_while_the_auditor_keeps_calling_tools(self):
-    _, _, sent = self.audited([reply("x", tool="bash")] * 5 + [reply("AUDIT_PASS")])
-    self.assertEqual([m[-1].startswith("Phase A is over") for m in sent], [False] * 5 + [True])
+  def test_phase_b_begins_after_phase_a_turns_even_while_the_auditor_keeps_calling_tools(self):
+    a = serve.AUDIT_PHASE_A_TURNS
+    _, _, sent = self.audited([reply("x", tool="bash")] * a + [reply("AUDIT_PASS")])
+    self.assertEqual([m[-1].startswith("Phase A is over") for m in sent], [False] * a + [True])
 
   def test_the_prompt_asks_for_every_item_and_has_no_pass_by_default(self):
     self.assertIn("write /tmp/audit/expected.md", auditor.SYSTEM)
