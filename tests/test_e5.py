@@ -399,3 +399,29 @@ class ConvergenceTest(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class SpendCapTest(unittest.TestCase):
+  """SPEND_CAP_USD moves the deadline in once, so the run wraps up and finishes gracefully."""
+
+  def test_cap_moves_deadline_once(self):
+    import time
+    import types
+    session = VerifySession()
+    session.deadline = time.monotonic() + 3600
+    session.log = mock.AsyncMock()
+    session.usage = mock.AsyncMock()
+    agent = serve.Agent(session)
+    usage = types.SimpleNamespace(prompt_tokens=1_000_000, completion_tokens=100_000, prompt_tokens_details=None)
+    with mock.patch.multiple(serve, SPEND_CAP_USD=1.5, SPEND_PRICES=[0.6, 3.0]):
+      asyncio.run(agent.report(types.SimpleNamespace(usage=usage)))
+      self.assertAlmostEqual(agent.spent, 0.9)
+      self.assertGreater(session.deadline - time.monotonic(), 3000)
+      asyncio.run(agent.report(types.SimpleNamespace(usage=usage)))
+      left = session.deadline - time.monotonic()
+      self.assertLess(left, serve.FINISH_MARGIN_SEC + 61)
+      self.assertGreater(left, serve.FINISH_MARGIN_SEC)
+      first = session.deadline
+      asyncio.run(agent.report(types.SimpleNamespace(usage=usage)))
+      self.assertEqual(session.deadline, first)
+    session.log.assert_called_once()

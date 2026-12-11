@@ -78,6 +78,7 @@ import posixpath
 import re
 import shlex
 import sys
+import time
 import types
 from typing import Any
 
@@ -296,6 +297,10 @@ HARD_CHECK = (
     " that does not parse or has broken framing, formulas with no cached value, an empty file). The graders score such a file as zero."
     " Fix every one with tools before finishing; follow any RECALC line as written. "
 )
+# Paid test runs only: once the reported tokens cost SPEND_CAP_USD at SPEND_PRICES ("in,out" $ per 1M tokens),
+# the deadline moves to a minute past the finish margin, so the run wraps up and is still graded. Unset: no cap.
+SPEND_CAP_USD = float(os.environ.get("SPEND_CAP_USD") or 0)
+SPEND_PRICES = [float(x) for x in (os.environ.get("SPEND_PRICES") or "0,0").split(",")]
 # E5: paths the task text names in backticks under an output folder are required deliverables
 REQUIRED_PATH = re.compile(r"`([^`\s<>{}*]+)`")
 REQUIRED_DIRS = ("output", "outputs", "submission", "deliverables")
@@ -1142,6 +1147,7 @@ class Agent:
     self.mcp: dict[str, tuple[MCPServer, dict[str, Any]]] = {}
     self.messages: list[dict[str, Any]] = []
     self.prompt_tokens = 0
+    self.spent, self.spend_capped = 0.0, False  # SPEND_CAP_USD
     # Each call asks for output_limit(): output_ceiling (MAX_OUTPUT_TOKENS,
     # lowered by shrink_output when the endpoint refuses that many), or less
     # when the context window has less room beside the prompt.
@@ -2373,6 +2379,12 @@ class Agent:
     await self.session.usage(
         MODEL, usage.prompt_tokens or 0, usage.completion_tokens or 0, cached
     )
+    self.spent += ((usage.prompt_tokens or 0) * SPEND_PRICES[0] + (usage.completion_tokens or 0) * SPEND_PRICES[1]) / 1e6
+    if SPEND_CAP_USD and self.spent >= SPEND_CAP_USD and not self.spend_capped:
+      self.spend_capped = True
+      end = time.monotonic() + getattr(self, "finish_margin", FINISH_MARGIN_SEC) + 60
+      self.session.deadline = end if self.session.deadline is None else min(self.session.deadline, end)
+      await self.session.log(f"spend cap reached spent=${self.spent:.2f}")
 
   async def run_tool(self, name: str, args: dict[str, Any]) -> str:
     """Dispatches a tool call by `name` and returns its clipped text output.
