@@ -125,12 +125,15 @@ class VerifyTest(unittest.TestCase):
 class E21Test(unittest.TestCase):
 
   def test_defects_make_a_final_answer_get_another_check(self):
-    # defects never go away here, so checks repeat up to EXIT_CHECKS, then the answer stands
+    # defects never go away here, so checks repeat up to EXIT_CHECKS, then one soft check (E5.3: a second needs
+    # a falling count), then the answer stands
     session = VerifySession(probe_output="file_sanity_flags: 2 (formulas with no cached value: 2)")
     agent = run(session, [reply("done"), reply(tool="bash"), reply("done again"), reply(tool="bash"),
-                          reply("still done"), reply(tool="bash"), reply("Final summary.")])
+                          reply("still done"), reply(tool="bash"), reply("once more"), reply(tool="bash"),
+                          reply("Final summary.")])
     checks = [m["content"] for m in agent.messages if m["role"] == "user" and serve.EXIT_CHECK in m["content"]]
-    self.assertEqual(len(checks), 3)
+    self.assertEqual(len(checks), 4)
+    self.assertTrue(checks[3].startswith(serve.DEFECT_CHECK))
     self.assertTrue(checks[1].startswith(serve.DEFECT_CHECK))
     self.assertTrue(checks[2].startswith(serve.DEFECT_CHECK))
     self.assertIn("formulas with no cached value: 2", checks[1])

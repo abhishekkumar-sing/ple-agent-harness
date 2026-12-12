@@ -54,9 +54,10 @@ thinking.
 E4.1: E4 hid IFC overlaps behind the task's unit wording, and the agent then
 built a model the grader measured with 59,314 clashes. The probe now checks
 STEP framing as text, runs ifcopenshell.validate where it is installed, and
-counts clashes over 2 mm in the declared units again. An audit has 16 turns in
-two phases: sources only, writing /tmp/audit/expected.md, then the designer's
-files, every expected item VERIFIED or BLOCKING_DEFECT.
+counts clashes over 2 mm in the declared units again. An audit runs in two
+phases (E5.2: 8 of 20 turns in phase A, 3 of 8 under 30 minutes left): sources
+only, writing /tmp/audit/expected.md, then the designer's files, every expected
+item VERIFIED or BLOCKING_DEFECT.
 
 E4.2: the auditor is nudged to save expected.md on its last phase A turn, keeps
 8 to 12 items, and a defect aimed only at the designer's /tmp notes is dropped.
@@ -64,6 +65,12 @@ Partial streamed text no longer replaces a saved final-message fallback, and a
 notes reply under 80 characters counts as empty. Profile-scoped settings for
 hosted models: STRIP_REASONING_CONTENT, COMPACT_MODE=summarize and
 VISION_READ_FILE. The probe reports each IFC class's lowest underside.
+
+E5.3: open soft defects get up to SOFT_CHECKS more checks after the exit
+checks while their count falls, and then the audit runs with them open instead
+of the answer being accepted unaudited. A required deliverable that does not
+exist at 180 and at 60 minutes left gets one nudge each. The probe flags an IFC
+product whose ObjectPlacement is not a placement.
 """
 
 from __future__ import annotations
@@ -291,6 +298,18 @@ WRAP_UP_SEC = 900
 # E5: hard flags (probe.py HARD: a required deliverable missing, or a file a grader cannot read) block a final
 # answer: after the exit checks, up to HARD_CHECKS more, while more than WRAP_UP_SEC are left
 HARD_CHECKS = 3
+# E5.3: open soft defects (probe flags that are not hard) get up to SOFT_CHECKS more checks after the exit checks,
+# the second and later only while their count falls; then the audit runs with them open (E5.2 Gemma answers were
+# accepted unaudited with 57 and 5 open defects and 340+ minutes left)
+SOFT_CHECKS = 3
+# E5.3: at these minutes left, a run where none of the required deliverables exists gets one nudge each (Qwen
+# ended cooling-water, heat-rejection and foundation-strategy after 6 h with no submission.zip)
+MISSING_NUDGE_MIN = (180, 60)
+MISSING_NUDGE = (
+    "\nNone of the required deliverables exists yet ({paths}) and {mins} minutes are left. The graders score a"
+    " missing file as zero, whatever the work behind it: save a first complete version at that exact path now,"
+    " then improve it."
+)
 HARD_CHECK = (
     "The harness probe reports HARD flags (see hard_flags below): a required deliverable is missing, or a saved"
     " file a grader cannot read (an IFC product with no tessellatable body, a shape assigned to no product, a file"
@@ -1220,6 +1239,8 @@ class Agent:
     self.required: list[str] = []
     self.hard, self.hard_checks, self.missing_warned = 0, 0, -MISSING_WARN_TURNS
     self.total_left: float | None = None
+    # E5.3: soft-defect checks sent and the defect count at the last one; MISSING_NUDGE_MIN marks passed
+    self.soft_checks, self.soft_last, self.nudged = 0, 0, set()
     # E5: turn of the last IFC/DXF the probe measured, and of the last image read (preview check)
     self.model_turn, self.image_turn, self.preview_asked = 0, 0, False
     # E5 Phase 2: a passing copy in BEST, the optimization pass, its re-verification, convergence
@@ -1313,6 +1334,11 @@ class Agent:
           due = recheck = self.hard > 0
           if due:
             self.hard_checks += 1
+        elif visible(reply.text) and self.soft_recheck_due():
+          report = await self.probe(self.start_epoch)
+          due = recheck = self.defects > 0 and (not self.soft_checks or self.defects < self.soft_last)
+          if due:
+            self.soft_checks, self.soft_last = self.soft_checks + 1, self.defects
         if due:
           self.exit_checks += 1
           self.tools_since_check, nudges, head = 0, 0, ""
@@ -1391,6 +1417,8 @@ class Agent:
               "\n" + WRAP_UP + await self.probe(self.start_epoch)
           )
           await self.session.log("wrap_up sent")
+        if VERIFY and self.required and not self.wrapped_up:
+          self.messages[-1]["content"] += await self.missing_nudge(left)
       first_save = VERIFY and not self.saved_deliverable and any(
           c["name"] in ("write_file", "edit_file") and isinstance(a, dict)
           and str(a.get("path", "")).lower().endswith(DELIVERABLE_SUFFIXES)
@@ -1483,22 +1511,22 @@ class Agent:
       code = result.get("exit_code")
       await self.session.log(f"probe crashed: exit={code} chars={len(output)}")
       output = (output + "\n\n" if output else "") + PROBE_CRASHED.format(code=code)
+    # nothing changed: the report is dropped, unless it is the periodic missing-deliverable warning
+    quiet = changed_only and output.startswith("no deliverable-format files")
+    warn = quiet and "REQUIRED DELIVERABLE MISSING" in output and self.missing_warn_due()
+    if changed_only and hard and (warn or not quiet):  # E5.2: a changed file's hard flag blocks too
+      self.hard = max(self.hard, int(hard.group(1)))  # E5.3: before the log line, so the log shows it
     await self.session.log(f"probe chars={len(output)} defects={self.defects} hard={self.hard}")
     print(f"harness: probe chars={len(output)} defects={self.defects} hard={self.hard}"
           + "".join(f"\nharness:   {l}" for l in output.splitlines() if "outside the workdir" in l or l.startswith("file_sanity_flags:")),
           file=sys.stderr, flush=True)
     if found and not changed_only and not self.defects and not self.hard:
       await self.snapshot()
-    missing = "REQUIRED DELIVERABLE MISSING" in output
-    if missing and changed_only and output.startswith("no deliverable-format files"):
-      if not self.missing_warn_due():
-        return ""
+    if warn:
       self.missing_warned = self.turns
       await self.session.log(f"missing deliverable warning turn={self.turns}")
-    elif not output or (changed_only and output.startswith("no deliverable-format files")):
+    elif quiet or not output:
       return ""
-    if changed_only and hard:  # E5.2: a changed file's hard flag blocks too; the next full probe re-measures
-      self.hard = max(self.hard, int(hard.group(1)))
     return (
         "\n\nThe harness measured the saved files (read-only file and syntax sanity facts, not the grader;"
         " the task text governs content, and files must read correctly in standard tools in their declared"
@@ -1515,6 +1543,34 @@ class Agent:
       return False
     left = self.session.time_left()
     return left is None or left > WRAP_UP_SEC
+
+  def soft_recheck_due(self) -> bool:
+    """E5.3: whether a final answer gets another check because soft defects remain (the caller re-probes and
+    sends it only if the count is still above 0 and, after the first, below the last check's)."""
+    if (not VERIFY or not self.exit_checks or self.exit_checks < EXIT_CHECKS or self.hard or not self.defects
+        or self.soft_checks >= SOFT_CHECKS):
+      return False
+    left = self.session.time_left()
+    return left is None or left > WRAP_UP_SEC
+
+  async def missing_nudge(self, left: float) -> str:
+    """E5.3: at each MISSING_NUDGE_MIN mark the run started above, a nudge when no required deliverable exists."""
+    marks = {m for m in MISSING_NUDGE_MIN if left <= m * 60 and m not in self.nudged
+             and self.total_left is not None and self.total_left > m * 60}
+    if not VERIFY or not self.required or not marks:
+      return ""
+    self.nudged |= marks
+    paths = " ".join(shlex.quote(p) for p in self.required)
+    try:
+      found = (await self.session.exec(
+          f"cd {shlex.quote(self.session.workdir)} && for p in {paths}; do [ -s \"$p\" ] && echo found; done; true",
+          timeout_sec=30)).get("output") or ""
+    except taskbridge.TaskError:
+      return ""
+    if "found" in found:
+      return ""
+    await self.session.log(f"missing deliverable nudge left={int(left // 60)}m turn={self.turns}")
+    return MISSING_NUDGE.format(paths=", ".join(self.required), mins=int(left // 60))
 
   def missing_warn_due(self) -> bool:
     """E5: whether a periodic probe shows a missing required deliverable now."""
@@ -1578,7 +1634,7 @@ class Agent:
       if self.hard or self.defects:
         n = await self.restore()
         await self.session.log(f"phase2 regressed: restored={n} defects={self.defects} hard={self.hard}")
-        self.hard = 0
+        self.hard = self.defects = 0  # E5.3: the restored copy passed with no flags when it was saved
         self.messages.append({"role": "user", "content": PHASE2_REGRESSED})
         return True
       return False
@@ -1661,8 +1717,11 @@ class Agent:
     await self.session.log(f"recon ok chars={len(output)}")
 
   def audit_due(self) -> bool:
-    """Whether a final answer gets an independent audit before it is accepted (E5: down to 15 min left)."""
-    if not VERIFY or self.audits >= AUDITS or self.defects:
+    """Whether a final answer gets an independent audit before it is accepted (E5: down to 15 min left).
+
+    E5.3: open soft defects no longer skip it (their checks come first); hard flags still do.
+    """
+    if not VERIFY or self.audits >= AUDITS or self.hard:
       return False
     left = self.session.time_left()
     return left is None or left > AUDIT_MIN_LEFT

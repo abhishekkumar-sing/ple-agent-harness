@@ -191,7 +191,8 @@ class StepTextE51Test(unittest.TestCase):
                             f" sys.argv = ['probe', '0', {d!r}]; runpy.run_path({PROBE!r}, run_name='__main__')"],
                            capture_output=True, text=True, check=True).stdout
     self.assertIn("no ifcopenshell", out)
-    self.assertIn("hard_flags: 1 (IFC shapes assigned to no product: 1)", out)
+    # E5.3: the shape in the placement slot is also a placement that is not a placement
+    self.assertIn("hard_flags: 2 (IFC entities that break the schema: 1; IFC shapes assigned to no product: 1)", out)
 
 
 class HardCheckTest(unittest.TestCase):
@@ -529,3 +530,131 @@ class ChangedHardE52Test(unittest.TestCase):
     self.assertTrue(full)  # the exit check still runs its own full probe
     sent = next(i for i, c in enumerate(session.commands) if i > probes[1] and c.startswith("python3 - "))
     self.assertNotIn(" --changed ", head(sent))
+
+
+class PlacementE53Test(unittest.TestCase):
+  BASE = ("#1=IFCCARTESIANPOINT((0.,0.,0.));\n#2=IFCAXIS2PLACEMENT3D(#1,$,$);\n#3=IFCLOCALPLACEMENT($,#2);\n"
+          "#8=IFCDIRECTION((0.,1.));\n#7=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#2,#8);\n"
+          "#4=IFCBUILDING('g',$,'A',$,$,#3,$,$,$,$,$,$);\n")
+
+  def test_a_product_placed_on_a_non_placement_breaks_the_schema(self):
+    bad = "#5=IFCBUILDING('h',$,'B',$,$,#2,$,$,$,$,$,$);\n#6=IFCWALL('w',$,'W',$,$,#1,$,$,$);\n"
+    syntax, typing, schema = load_probe().step_statements(HEAD + self.BASE + bad + "ENDSEC;\n")
+    self.assertEqual((syntax, typing), ([], []))
+    self.assertEqual(len(schema), 2)
+    self.assertIn("attribute 6 (ObjectPlacement) is #2=IFCAXIS2PLACEMENT3D", schema[0])
+    self.assertIn("#1=IFCCARTESIANPOINT", schema[1])
+
+  def test_local_placements_and_non_products_pass_in_any_schema(self):
+    # IfcGeometricRepresentationContext's 6th attribute (TrueNorth) is no placement and need not be one
+    for schema in ("IFC4", "IFC2X3", "IFC4X3_ADD2"):
+      head = HEAD.replace("'IFC4'", f"'{schema}'")
+      self.assertEqual(load_probe().step_statements(head + self.BASE + "ENDSEC;\n")[2], [], schema)
+
+  def test_unknown_schemas_still_get_the_placement_check(self):
+    head = HEAD.replace("'IFC4'", "'IFC4X3_ADD2'")
+    bad = "#5=IFCBUILDING('h',$,'B',$,$,#2,$,$,$,$,$,$);\n"
+    self.assertEqual(len(load_probe().step_statements(head + self.BASE + bad + "ENDSEC;\n")[2]), 1)
+
+
+class GateE53Test(unittest.TestCase):
+
+  @staticmethod
+  def flags(n):
+    return f"file_sanity_flags: {n} (unticked checklist items: {n})\nhard_flags: 0"
+
+  def test_soft_checks_continue_while_the_defect_count_falls(self):
+    session = E5Session([self.flags(5), self.flags(4), self.flags(3), self.flags(2)])
+    agent = run(session, [reply("done"), reply(tool="bash"), reply("a2"), reply(tool="bash"), reply("a3"),
+                          reply(tool="bash"), reply("a4"), reply(tool="bash"), reply("Final summary.")])
+    checks = [u for u in users(agent) if serve.EXIT_CHECK in u]
+    self.assertEqual(len(checks), 1 + serve.SOFT_CHECKS)
+    self.assertTrue(all(c.startswith(serve.DEFECT_CHECK) for c in checks[1:]))
+    self.assertEqual((agent.soft_checks, agent.soft_last), (3, 2))
+
+  def test_a_stuck_defect_count_gets_one_soft_check(self):
+    session = E5Session([self.flags(5)])
+    agent = run(session, [reply("done"), reply(tool="bash"), reply("a2"), reply(tool="bash"),
+                          reply("Final summary.")])
+    self.assertEqual(len([u for u in users(agent) if serve.EXIT_CHECK in u]), 2)
+
+  def test_no_soft_checks_without_exit_checks_or_with_hard_flags(self):
+    agent = serve.Agent(VerifySession())
+    agent.defects, agent.exit_checks = 4, 0
+    with mock.patch.multiple(serve, VERIFY=True, EXIT_CHECKS=0):
+      self.assertFalse(agent.soft_recheck_due())
+    agent.exit_checks = 3
+    with mock.patch.multiple(serve, VERIFY=True, EXIT_CHECKS=3):
+      self.assertTrue(agent.soft_recheck_due())
+      agent.hard = 1
+      self.assertFalse(agent.soft_recheck_due())
+
+  def test_the_audit_runs_with_soft_defects_open_but_not_with_hard_flags(self):
+    agent = serve.Agent(VerifySession())
+    with mock.patch.multiple(serve, VERIFY=True, AUDITS=1):
+      agent.defects, agent.hard = 57, 0
+      self.assertTrue(agent.audit_due())
+      agent.hard = 1
+      self.assertFalse(agent.audit_due())
+
+  def test_a_changed_probe_logs_the_hard_flag_it_sets(self):
+    step = ("/app/files/m.ifc (10 bytes)\nfile_sanity_flags: 46 (IFC geometry with wrong STEP types: 46)\n"
+            "hard_flags: 46 (IFC geometry with wrong STEP types: 46)")
+    session = E5Session([step, CLEAN])
+    run(session, [reply(tool="bash"), reply(tool="bash"), reply("done"), reply(tool="bash"),
+                  reply("Final summary.")], PROBE_EVERY=1)
+    self.assertEqual(next(l for l in session.logs if l.startswith("probe chars=")).split()[-1], "hard=46")
+
+
+class NudgeSession(VerifySession):
+  def __init__(self, found=""):
+    super().__init__()
+    self.found = found
+
+  async def exec(self, command, timeout_sec=120):
+    if " for p in " in command:
+      self.commands.append(command)
+      return {"exit_code": 0, "output": self.found}
+    return await super().exec(command, timeout_sec)
+
+
+class MissingNudgeE53Test(unittest.TestCase):
+
+  def agent(self, found="", total=6 * 3600):
+    agent = serve.Agent(NudgeSession(found))
+    agent.required, agent.total_left = ["output/submission.zip"], total
+    return agent
+
+  def nudge(self, agent, minutes):
+    with mock.patch.multiple(serve, VERIFY=True):
+      return asyncio.run(agent.missing_nudge(minutes * 60))
+
+  def test_once_at_180_and_once_at_60_minutes_left_while_nothing_exists(self):
+    agent = self.agent()
+    self.assertEqual(self.nudge(agent, 200), "")
+    self.assertIn("179 minutes are left", self.nudge(agent, 179))
+    self.assertEqual(self.nudge(agent, 170), "")
+    self.assertIn("output/submission.zip", self.nudge(agent, 59))
+    self.assertEqual(self.nudge(agent, 30), "")
+    self.assertEqual(len(agent.session.commands), 2)  # one existence check per mark
+    self.assertIn("missing deliverable nudge left=179m turn=0", agent.session.logs)
+
+  def test_nothing_when_a_required_deliverable_exists(self):
+    agent = self.agent(found="found\n")
+    self.assertEqual(self.nudge(agent, 179), "")
+    self.assertEqual(self.nudge(agent, 59), "")
+
+  def test_a_short_run_skips_marks_it_started_below(self):
+    agent = self.agent(total=2 * 3600)
+    self.assertEqual(self.nudge(agent, 119), "")
+    self.assertEqual(agent.session.commands, [])
+    self.assertIn("59 minutes are left", self.nudge(agent, 59))
+
+  def test_the_loop_appends_the_nudge_to_the_tool_result(self):
+    session = E5Session([CLEAN], instruction="Save `/app/files/output/submission.zip`.")
+    session.left = 6 * 3600  # the run starts with 6 h, then 170 minutes are left
+    agent = run(session, [reply(tool="bash"), reply(tool="bash"), reply("Final summary.")], left_after=170 * 60,
+                EXIT_CHECKS=0)
+    tools = [m["content"] for m in agent.messages if m["role"] == "tool"]
+    self.assertIn("None of the required deliverables exists yet", tools[0])
+    self.assertNotIn("None of the required deliverables exists yet", tools[1])
