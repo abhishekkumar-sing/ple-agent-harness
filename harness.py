@@ -288,6 +288,18 @@ COMPACT_MODE = os.environ.get("COMPACT_MODE", "trim")
 VISION_READ_FILE = os.environ.get("VISION_READ_FILE", "") not in ("", "0")
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
                ".webp": "image/webp"}
+# E5.4b: the model learns that read_file shows images (a Dec 13 run that was not told decoded PNGs into braille text)
+VISION_TOOL_NOTE = (
+    " It also opens PNG, JPEG, GIF and WebP images (up to 2 MB, 8 per turn) and shows them to you as pictures:"
+    " view drawings this way instead of decoding pixels into text. For detail on a large sheet, save a cropped or"
+    " enlarged region as a new PNG with python3 and read that."
+)
+VISION_HINT = (
+    "\n\nread_file shows the PNG, JPEG, GIF and WebP files listed above as pictures (up to 2 MB each, 8 per turn)."
+    " Look at the drawings that way first; for detail, crop a region to a new PNG with python3 (PIL if installed,"
+    " otherwise numpy with zlib) and read the crop. Do not convert images into ASCII or braille text."
+)
+VISION_FILE = re.compile(r"\.(png|jpe?g|gif|webp)$", re.I | re.M)
 IMAGE_MAX_BYTES = 2_000_000
 IMAGE_TOKENS = 1_500  # rough prompt cost of one attached image, for the context estimate
 # images kept in the conversation: hosted models refuse requests with more than about 10; reaching this many
@@ -566,7 +578,7 @@ TOOLS = [
     ),
     tool(
         "read_file",
-        "Read a text file from the task container.",
+        "Read a text file from the task container." + (VISION_TOOL_NOTE if VISION_READ_FILE else ""),
         ["path"],
         path={"type": "string"},
     ),
@@ -1732,6 +1744,7 @@ class Agent:
     self.messages[1]["content"] += (
         "\n\nWorkspace inventory, collected by the harness before your first"
         " turn:\n" + clip(output, 16_000) + (MCP_HINT if VERIFY and self.mcp else "")
+        + (VISION_HINT if VISION_READ_FILE and VISION_FILE.search(output) else "")
     )
     await self.session.log(f"recon ok chars={len(output)}")
 

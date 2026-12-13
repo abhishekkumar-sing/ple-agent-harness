@@ -80,7 +80,9 @@ PHASE_B = """Phase A is over. Your /tmp/audit/expected.md as saved:
 {expected}
 
 Phase B: open the designer's deliverables now and check every item above, one by one, as VERIFIED or \
-BLOCKING_DEFECT with its witness. The designer's checklist and saved deliverables:
+BLOCKING_DEFECT with its witness. Do not read the standards or source documents again: phase A is over and the \
+items above hold what you need. Open the deliverables in your first phase B call, and check the items in one or two \
+batched Python scripts in /tmp/audit/. The designer's checklist and saved deliverables:
 {state}"""
 
 NOT_SAVED = (
