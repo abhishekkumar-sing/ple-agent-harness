@@ -26,6 +26,13 @@ class ProfileTest(unittest.TestCase):
     self.assertEqual(out["model_api"], "openai-compatible/b")
     self.assertEqual(out["env"], {"REASONING_EFFORT": "high"})
 
+  def test_a_google_cloud_model_drops_model_base_url(self):
+    base = {**self.base(), "model_base_url": "https://llm.example.org/v1"}
+    out = apply_profile.apply(base, {"PLE_MODEL_API": "google-cloud/gemini-4-neon"})
+    self.assertNotIn("model_base_url", out)
+    kept = apply_profile.apply({**self.base(), "model_base_url": "u"}, {"PLE_MODEL_API": "openai-compatible/b"})
+    self.assertEqual(kept["model_base_url"], "u")
+
   def test_empty_profile_keeps_the_committed_entry(self):
     self.assertEqual(apply_profile.apply(self.base(), {}), self.base())
 

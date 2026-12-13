@@ -18,6 +18,8 @@ import yaml
 def apply(submission: dict, profile: dict[str, str]) -> dict:
   if profile.get("PLE_MODEL_API"):
     submission["model_api"] = profile["PLE_MODEL_API"]
+  if not submission["model_api"].startswith("openai-compatible/"):
+    submission.pop("model_base_url", None)  # the kit takes it only with an openai-compatible model
   env = submission.setdefault("env", {})
   for key, value in profile.items():
     if key.startswith("PLE_SET_"):
