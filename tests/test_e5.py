@@ -428,7 +428,7 @@ class SpendCapTest(unittest.TestCase):
     session.usage = mock.AsyncMock()
     agent = serve.Agent(session)
     usage = types.SimpleNamespace(prompt_tokens=1_000_000, completion_tokens=100_000, prompt_tokens_details=None)
-    with mock.patch.multiple(serve, SPEND_CAP_USD=1.5, SPEND_PRICES=[0.6, 3.0]):
+    with mock.patch.multiple(serve, SPEND_CAP_USD=1.5, SPEND_PRICES=[0.6, 0.6, 3.0]):
       asyncio.run(agent.report(types.SimpleNamespace(usage=usage)))
       self.assertAlmostEqual(agent.spent, 0.9)
       self.assertGreater(session.deadline - time.monotonic(), 3000)

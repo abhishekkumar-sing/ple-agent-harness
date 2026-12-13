@@ -206,6 +206,13 @@ VERIFY_NOTES = " Include the path and state of your checklist."
 # than WRAP_UP_SEC remain. Recon seeds CHECKLIST_SEED; the agent is reminded
 # once at CHECKLIST_TURN if the file is still the seed.
 PROBE_EVERY = 15
+# E5.4: a reply whose output limit ran out in hidden reasoning (no text, no tool call) gets this nudge, up to
+# LENGTH_EMPTY_MAX in a row, then the run wraps up; such replies ended the run after 3 (GLM-5.3 site model, Dec 12)
+LENGTH_EMPTY_MAX = 6
+LENGTH_EMPTY = (
+    "Your previous reply used the whole {limit}-token output limit on reasoning and called no tool."
+    " Keep your reasoning short and make one concise tool call now."
+)
 CHECKLIST_TURN = 18
 CHECKLIST_SEED = """# Checklist: tick an item ([x]) only after checking it in the saved files
 ## Deliverables (exact path and format of each)
@@ -316,10 +323,12 @@ HARD_CHECK = (
     " that does not parse or has broken framing, an IFC entity that breaks the schema, an empty file). The graders"
     " score such a file as zero. Fix every one with tools before finishing. "
 )
-# Paid test runs only: once the reported tokens cost SPEND_CAP_USD at SPEND_PRICES ("in,out" $ per 1M tokens),
-# the deadline moves to a minute past the finish margin, so the run wraps up and is still graded. Unset: no cap.
+# Paid test runs only: once the reported tokens cost SPEND_CAP_USD at SPEND_PRICES ("in,out" or, E5.4,
+# "in,cached_in,out" $ per 1M tokens; with two values cached input costs `in`), the deadline moves to a minute
+# past the finish margin, so the run wraps up and is still graded. Unset: no cap.
 SPEND_CAP_USD = float(os.environ.get("SPEND_CAP_USD") or 0)
 SPEND_PRICES = [float(x) for x in (os.environ.get("SPEND_PRICES") or "0,0").split(",")]
+SPEND_PRICES = SPEND_PRICES if len(SPEND_PRICES) == 3 else [SPEND_PRICES[0], SPEND_PRICES[0], SPEND_PRICES[-1]]
 # E5: paths the task text names in backticks under an output folder are required deliverables
 REQUIRED_PATH = re.compile(r"`([^`\s<>{}*]+)`")
 REQUIRED_DIRS = ("output", "outputs", "submission", "deliverables")
@@ -1199,6 +1208,8 @@ class Agent:
     self.messages: list[dict[str, Any]] = []
     self.prompt_tokens = 0
     self.spent, self.spend_capped = 0.0, False  # SPEND_CAP_USD
+    # E5.4: no OFFLOAD_OBS while an audit runs: its file names come from main-loop counters that stand still
+    self.auditing = False
     # Each call asks for output_limit(): output_ceiling (MAX_OUTPUT_TOKENS,
     # lowered by shrink_output when the endpoint refuses that many), or less
     # when the context window has less room beside the prompt.
@@ -1280,7 +1291,7 @@ class Agent:
     if RECON:
       await self.recon()
     # head: the text of an answer cut off at the output limit
-    nudges, head = 0, ""
+    nudges, head, stuck = 0, "", 0
     while True:
       left = self.session.time_left()
       if left is not None and left < self.finish_margin:
@@ -1321,6 +1332,14 @@ class Agent:
                   " content in files with write_file rather than in a reply."
               ),
           })
+          continue
+        stuck = 0 if visible(reply.text) else stuck
+        if not visible(reply.text) and reply.finish == "length":  # E5.4: not an empty turn
+          stuck += 1
+          await self.session.log(f"length_empty n={stuck} turn={self.turns}")
+          if stuck > LENGTH_EMPTY_MAX:
+            return await self.finish("Your replies keep spending the output limit on reasoning.")
+          self.messages.append({"role": "user", "content": LENGTH_EMPTY.format(limit=self.max_output)})
           continue
         due = visible(reply.text) and self.exit_check_due()
         report, recheck = "", False
@@ -1382,7 +1401,7 @@ class Agent:
             ),
         })
         continue
-      nudges, head = 0, ""
+      nudges, head, stuck = 0, "", 0
       self.tools_since_check += len(reply.calls)
       for call, args in zip(reply.calls.values(), arguments):
         result = (
@@ -1749,6 +1768,7 @@ class Agent:
     ]
     phase_b = False
     kept, self.tools = self.tools, [t for t in TOOLS if t["function"]["name"] in AUDIT_TOOLS]
+    self.auditing = True
     verdict, body, turn, final, dropped = "none", "", 0, "", 0
     try:
       for turn in range(1, turns + 1):
@@ -1800,7 +1820,7 @@ class Agent:
           messages.append(reply.message())
         messages.append({"role": "user", "content": auditor.VERDICT_NOW})
     finally:
-      self.tools = kept
+      self.tools, self.auditing = kept, False
     counts = auditor.items(final)
     self.last_verdict = verdict
     line = (f"audit n={self.audits} verdict={verdict} turns={turn} defects_chars={len(body)}"
@@ -2481,7 +2501,10 @@ class Agent:
     await self.session.usage(
         MODEL, usage.prompt_tokens or 0, usage.completion_tokens or 0, cached
     )
-    self.spent += ((usage.prompt_tokens or 0) * SPEND_PRICES[0] + (usage.completion_tokens or 0) * SPEND_PRICES[1]) / 1e6
+    prompt = usage.prompt_tokens or 0
+    cached = min(cached, prompt)  # prompt_tokens includes the cached tokens
+    self.spent += ((prompt - cached) * SPEND_PRICES[0] + cached * SPEND_PRICES[1]
+                   + (usage.completion_tokens or 0) * SPEND_PRICES[2]) / 1e6
     if SPEND_CAP_USD and self.spent >= SPEND_CAP_USD and not self.spend_capped:
       self.spend_capped = True
       end = time.monotonic() + getattr(self, "finish_margin", FINISH_MARGIN_SEC) + 60
@@ -2568,7 +2591,7 @@ class Agent:
     )
     note = " (timed out)" if result.get("timed_out") else ""
     output = result["output"] or "(no output)"
-    if OFFLOAD_OBS and len(output) > OFFLOAD_CHARS:
+    if OFFLOAD_OBS and len(output) > OFFLOAD_CHARS and not self.auditing:
       path = f"/tmp/obs_{self.turns}_{len(self.messages)}.txt"
       try:
         await self.session.write_file(path, output)
