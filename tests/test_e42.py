@@ -136,7 +136,14 @@ class StubNotesTest(unittest.TestCase):
     self.assertIn("[Your notes came back empty", agent.messages[2]["content"])
 
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + (640).to_bytes(4, "big") + (480).to_bytes(4, "big") + b"\0" * 40
+def _chunk(kind: bytes, body: bytes) -> bytes:
+  import zlib
+  return len(body).to_bytes(4, "big") + kind + body + zlib.crc32(kind + body).to_bytes(4, "big")
+
+
+# a real 640x480 grayscale PNG: E5.4c refuses files that do not decode
+PNG = (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", (640).to_bytes(4, "big") + (480).to_bytes(4, "big") + bytes([8, 0, 0, 0, 0]))
+       + _chunk(b"IDAT", __import__("zlib").compress(b"\0" * (480 * 641))) + _chunk(b"IEND", b""))
 
 
 class ImageTest(unittest.TestCase):

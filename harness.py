@@ -87,6 +87,7 @@ import shlex
 import sys
 import time
 import types
+import zlib
 from typing import Any
 
 import openai
@@ -296,10 +297,86 @@ VISION_TOOL_NOTE = (
 )
 VISION_HINT = (
     "\n\nread_file shows the PNG, JPEG, GIF and WebP files listed above as pictures (up to 2 MB each, 8 per turn)."
-    " Look at the drawings that way first; for detail, crop a region to a new PNG with python3 (PIL if installed,"
-    " otherwise numpy with zlib) and read the crop. Do not convert images into ASCII or braille text."
+    " Look at the drawings that way first. For detail, make a few targeted crops (a schedule, a legend, one plan"
+    " area), not dozens of small tiles, and read them. Save crops with PIL, matplotlib.image.imsave or cv2 when one"
+    " is installed; only without them write the PNG with numpy and zlib, as a standard 8-bit RGB PNG (color type 2,"
+    " filter byte 0 on every row). Do not convert images into ASCII or braille text."
 )
 VISION_FILE = re.compile(r"\.(png|jpe?g|gif|webp)$", re.I | re.M)
+# E5.4c: images read_file refuses before sending (a hand-written crop got HTTP 400 "malformed or corrupted" and
+# ended a Dec 13 run), and the 400s after which the image data leaves the conversation, at most IMAGE_RETRIES times
+IMAGE_RESAVE = (
+    "Save it again as a standard 8-bit RGB PNG (PIL, matplotlib.image.imsave or cv2 when installed; otherwise numpy"
+    " and zlib with color type 2 and filter byte 0 on every row) and read that."
+)
+IMAGE_REFUSED = re.compile(r"malformed or corrupted|could not be decoded|unable to process input image|invalid image",
+                           re.I)
+IMAGE_RETRIES = 3
+PNG_CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+PNG_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
+
+
+def png_problem(data: bytes) -> str:
+  """Returns why `data` is not a PNG a model server can decode, or "" (chunks, CRCs, IDAT, scanlines)."""
+  if data[:8] != b"\x89PNG\r\n\x1a\n":
+    return "it does not start with the PNG signature"
+  pos, header, idat, ended = 8, None, [], False
+  while pos + 12 <= len(data):
+    size, kind = int.from_bytes(data[pos:pos + 4], "big"), data[pos + 4:pos + 8]
+    body, crc = data[pos + 8:pos + 8 + size], data[pos + 8 + size:pos + 12 + size]
+    if len(crc) < 4:
+      return f"chunk {kind!r} runs past the end of the file"
+    if zlib.crc32(kind + body) != int.from_bytes(crc, "big"):
+      return f"chunk {kind!r} has a wrong CRC"
+    if header is None and kind != b"IHDR":
+      return "the first chunk is not IHDR"
+    if kind == b"IHDR":
+      header = body
+    elif kind == b"IDAT":
+      idat.append(body)
+    elif kind == b"IEND":
+      ended = True
+      break
+    pos += 12 + size
+  if not ended:
+    return "it has no IEND chunk (truncated)"
+  if header is None or len(header) != 13 or not idat:
+    return "it has no valid IHDR or no IDAT chunk"
+  width, height = int.from_bytes(header[:4], "big"), int.from_bytes(header[4:8], "big")
+  depth, color, interlace = header[8], header[9], header[12]
+  if not width or not height or depth not in PNG_DEPTHS.get(color, ()):
+    return f"its header is invalid ({width}x{height}, bit depth {depth}, color type {color})"
+  row = 1 + -(-width * PNG_CHANNELS[color] * depth // 8)
+  expected = height * row
+  try:
+    inflate = zlib.decompressobj()
+    raw = inflate.decompress(b"".join(idat), expected + 1)  # never more than the header promises
+  except zlib.error as exc:
+    return f"its IDAT data does not decompress ({exc})"
+  if interlace:
+    return ""  # interlaced scanline sizes vary by pass; the stream decompressed
+  if len(raw) != expected:
+    return f"its pixel data is {len(raw)} bytes where {width}x{height} needs {expected}"
+  if not inflate.eof:
+    return "its IDAT stream is truncated (no zlib end)"
+  bad = next((y for y in range(height) if raw[y * row] > 4), None)
+  return "" if bad is None else f"row {bad} has filter byte {raw[bad * row]} (0 to 4 are valid)"
+
+
+def image_problem(data: bytes, kind: str) -> str:
+  """Returns why an image of MIME type `kind` would be refused, or "" (full PNG check, header and end for others)."""
+  if kind == "image/png":
+    return png_problem(data)
+  if kind == "image/jpeg":
+    ok = data[:3] == b"\xff\xd8\xff" and data.rstrip(b"\0")[-2:] == b"\xff\xd9"
+    return "" if ok else "it is not a complete JPEG (start or end marker missing)"
+  if kind == "image/gif":
+    ok = data[:6] in (b"GIF87a", b"GIF89a") and data.rstrip(b"\0")[-1:] == b";"
+    return "" if ok else "it is not a complete GIF (header or trailer missing)"
+  if kind == "image/webp":
+    ok = data[:4] == b"RIFF" and data[8:12] == b"WEBP" and len(data) >= int.from_bytes(data[4:8], "little") + 8
+    return "" if ok else "it is not a complete WebP (RIFF header or size wrong)"
+  return ""
 IMAGE_MAX_BYTES = 2_000_000
 IMAGE_TOKENS = 1_500  # rough prompt cost of one attached image, for the context estimate
 # images kept in the conversation: hosted models refuse requests with more than about 10; reaching this many
@@ -1258,6 +1335,7 @@ class Agent:
     self.answered = False
     self.audits = 0  # independent audits run
     self.images: list[tuple[str, str]] = []  # E4.2: (path, data URI) read_file loaded this turn
+    self.image_retries = 0  # E5.4c: 400s that refused an image so far
     # E5: required deliverable paths from the task text, the last full probe's hard flags, extra checks sent
     self.required: list[str] = []
     self.hard, self.hard_checks, self.missing_warned = 0, 0, -MISSING_WARN_TURNS
@@ -2079,21 +2157,22 @@ class Agent:
     """
     reserve = self.finish_margin if reserve is None else reserve
     waits = iter(RETRY_WAITS)
+    sent = self.messages if messages is None else messages
     while True:
       try:
-        reply = await self.stream(self.messages if messages is None else messages, tool_choice, reserve, head)
+        reply = await self.stream(sent, tool_choice, reserve, head)
         if reply.finish is None:
           raise StreamCut("the stream ended without a finish reason")
         await (self.record(reply) if messages is None else self.report(reply))
         return reply
       except openai.APIStatusError as exc:
-        if exc.status_code == 400 and await self.remedy(str(exc)):
+        if exc.status_code == 400 and (await self.drop_bad_images(str(exc), sent) or await self.remedy(str(exc))):
           continue
         if not (exc.status_code in (408, 409, 429) or exc.status_code >= 500):
           raise
         failure = exc
       except StreamBadRequest as exc:
-        if await self.remedy(str(exc)):
+        if await self.drop_bad_images(str(exc), sent) or await self.remedy(str(exc)):
           continue
         raise
       # a connection error, a timeout, or a stream that errored or ended early
@@ -2113,6 +2192,28 @@ class Agent:
           f"model call failed ({str(failure)[:300]}); again in {wait}s"
       )
       await asyncio.sleep(wait)
+
+  async def drop_bad_images(self, error: str, messages: list[dict[str, Any]]) -> bool:
+    """E5.4c: after a 400 that refuses an image, removes the image data from `messages`, says which files, retries.
+
+    At most IMAGE_RETRIES times a run, so a server that keeps refusing cannot loop forever.
+    """
+    if not IMAGE_REFUSED.search(error) or self.image_retries >= IMAGE_RETRIES:
+      return False
+    shown = [m for m in messages if isinstance(m.get("content"), list)
+             and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m["content"])]
+    if not shown:
+      return False
+    paths = [p["text"].removeprefix("Images loaded by read_file: ") for m in shown for p in m["content"]
+             if isinstance(p, dict) and p.get("type") == "text" and p.get("text", "").startswith("Images loaded")]
+    drop_old_images(messages, keep=0)
+    self.image_retries += 1
+    await self.session.log(f"image 400 n={self.image_retries}: dropped images of {', '.join(paths)[:300]}")
+    messages.append({"role": "user", "content": (
+        "The model server refused an attached image as malformed or corrupted, so the images were removed from"
+        f" the conversation: {', '.join(paths) or 'the last attached images'}. Do not read those files again as"
+        " they are. " + IMAGE_RESAVE.replace("Save it", "Save each one"))})
+    return True
 
   async def remedy(self, error: str) -> bool:
     """Adjusts request parameters for the next call after a bad request.
@@ -2633,6 +2734,10 @@ class Agent:
       if len(data) > IMAGE_MAX_BYTES:
         return (f"{path} is an image of {len(data) // 1000} KB, over the {IMAGE_MAX_BYTES // 1_000_000} MB"
                 " limit for viewing; save a smaller copy (python3 with PIL) and read that")
+      problem = image_problem(data, kind)
+      if problem:
+        await self.session.log(f"image refused {path}: {problem}")
+        return f"{path} was not loaded: {problem}. " + IMAGE_RESAVE
       self.images.append((path, f"data:{kind};base64,{base64.b64encode(data).decode()}"))
       size = (f"{int.from_bytes(data[16:20], 'big')}x{int.from_bytes(data[20:24], 'big')}, "
               if data[:8] == b"\x89PNG\r\n\x1a\n" else "")
