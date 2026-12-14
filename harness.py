@@ -300,7 +300,9 @@ VISION_HINT = (
     " Look at the drawings that way first. For detail, make a few targeted crops (a schedule, a legend, one plan"
     " area), not dozens of small tiles, and read them. Save crops with PIL, matplotlib.image.imsave or cv2 when one"
     " is installed; only without them write the PNG with numpy and zlib, as a standard 8-bit RGB PNG (color type 2,"
-    " filter byte 0 on every row). Do not convert images into ASCII or braille text."
+    " filter byte 0 on every row). Do not convert images into ASCII or braille text. Write down what you read from"
+    " each image (in your checklist or notes) before moving on; older image data is cleared in batches to stay under"
+    " the image limit."
 )
 VISION_FILE = re.compile(r"\.(png|jpe?g|gif|webp)$", re.I | re.M)
 # E5.4c: images read_file refuses before sending (a hand-written crop got HTTP 400 "malformed or corrupted" and
@@ -1551,10 +1553,10 @@ class Agent:
         self.messages[-1]["content"] += "\n" + CHECKLIST_REMINDER
         await self.session.log("checklist reminder sent")
       if self.images and image_count(self.messages) + len(self.images) > IMAGE_LIMIT:
-        await self.compact()  # E4.2: notes replace older turns and their images; prefix untouched before that
-        if image_count(self.messages) + len(self.images) > IMAGE_LIMIT:  # no notes this turn
-          drop_old_images(self.messages, keep=0)
-          await self.session.log("context: image data removed to stay under the image limit")
+        # E5.4d: one batch clear of all older image data, not a compaction (60 in one Dec 13 run): the prefix
+        # changes once, then the conversation only grows again until the limit is next reached
+        drop_old_images(self.messages, keep=0)
+        await self.session.log("context: older image data batch-cleared to stay under the image limit")
       self.attach_images(self.messages)  # last, after every tool message: the notes above go into a string
       if self.prompt_tokens > self.compact_at():
         await self.compact()
