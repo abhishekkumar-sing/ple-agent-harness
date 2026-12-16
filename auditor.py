@@ -14,6 +14,10 @@ needs every item verified; there is no pass by default.
 E4.2: 8 to 12 grade-deciding items, a save nudge on the last phase A turn,
 phase B checks batched into one or two scripts, and defects aimed only at the
 designer's /tmp working notes are dropped (see `notes_only`).
+E5.5: expected items test correctness against every named source and required schema, with at most 2 format
+items; a phase A that saves no expected.md gets one tool-less turn for the list (`LIST_NOW`); item and verdict
+lines are read through markdown emphasis, bullets, headings and table pipes (`plain`); the verdict belongs in the
+reply, and the harness reads /tmp/audit/*report*.md only when the reply has none.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ applies, including what an inconclusive or missing input requires);
 commissioning records and list each installed or specified item that breaches the governing code and edition the \
 task or its documents cite (cable type for its location, corrosion protection outdoors, ratings), with record and \
 clause; a reply that answers only the literal question and omits such a breach is a defect.
+{criteria}
 - Phase B, adversarial check (the remaining turns): the harness then gives you the designer's checklist and saved \
 files. Check every item of /tmp/audit/expected.md against the saved deliverables, with code wherever a number, \
 count or geometry is involved. Put the scriptable checks together in one or two Python scripts in /tmp/audit/ \
@@ -54,6 +59,8 @@ the designer's final answer (write FINAL_MESSAGE as its file). The designer's wo
 summary, scripts) are not deliverables and never defects in themselves.
 - A superseded revision in the digest is a lead: the fix is to cite the current revision, not to delete the row. \
 A key column left blank on a populated design or schedule row is a lead too.
+- VERIFIED means the content is correct, not merely present: an item where you note a gap, an omission or a \
+wrong value is a BLOCKING_DEFECT (or UNCHECKED), never VERIFIED.
 - Every item ends as VERIFIED (with what you checked) or BLOCKING_DEFECT (with a witness): (i) the output of a \
 script you ran in /tmp/audit/ showing the mismatch, or (ii) a verbatim quote of the governing clause (file and \
 section or line) plus the conflicting or missing deliverable text, both read from disk. An item you could not check \
@@ -69,7 +76,21 @@ BLOCKING_DEFECTS
 1. <file and cell, row or element> | <task line or document and clause> | observed <value> | expected <value> \
 | witness: <script and its output line, or the quoted clause and the deliverable text>
 2. ...
-Report at most 8 blocking defects, most consequential first."""
+Report at most 8 blocking defects, most consequential first.
+- Write the item list and the marker in your reply itself; a report saved only to a file is not read as your \
+verdict."""
+
+# E5.5: Dec 14 spillway and foundation audits passed items that only checked a file or section existed, while the
+# task's named worksheets, checklist and key standard went unchecked; formatted into SYSTEM and LIST_NOW
+CRITERIA = (
+    "  Each item must test substantive correctness: that a deliverable uses and agrees with a source, not that a"
+    " file, section or heading exists. Every source the task text names as one to use or address (a checklist,"
+    " worksheet, comment set, standard, register or record) gets an item that checks the deliverable against its"
+    " content; every required output schema, key standard, template or file shape gets an item that checks the exact"
+    " keys, columns and nesting against that standard. At most 2 of the items may be pure format or formality checks"
+    " (a file exists, a date, a signature, a section heading)."
+)
+SYSTEM = SYSTEM.replace("{criteria}", CRITERIA)
 
 SAVE_NOW = (
     "This is your last phase A turn. Write /tmp/audit/expected.md now, in one bash call, with the 8 to 12"
@@ -84,6 +105,14 @@ BLOCKING_DEFECT with its witness. Do not read the standards or source documents 
 items above hold what you need. Open the deliverables in your first phase B call, and check the items in one or two \
 batched Python scripts in /tmp/audit/. The designer's checklist and saved deliverables:
 {state}"""
+
+# E5.5: 16 of 24 Dec 14 Kimi audits ended phase A without expected.md despite SAVE_NOW; this asks once, with no
+# tools, and the harness saves the reply as /tmp/audit/expected.md
+LIST_NOW = (
+    "Phase A is over and /tmp/audit/expected.md is not saved. Reply now, with no tool calls, with only the numbered"
+    " list of the 8 to 12 grade-deciding items, each with its source (file and clause or line). The harness saves"
+    " your reply as /tmp/audit/expected.md.\n" + CRITERIA
+)
 
 NOT_SAVED = (
     "/tmp/audit/expected.md is not saved. Your next call must write it (the 8 to 12 items from the sources),"
@@ -129,31 +158,63 @@ def notes_only(entry: str, workdir: str) -> bool:
   return bool(re.search(r"/tmp/(?!audit/)", target))  # the auditor's own scripts are witnesses, not targets
 
 
+def plain(line: str) -> str:
+  """E5.5: `line` without markdown emphasis or backticks, and without heading marks, quotes, bullets or table pipes
+  at its start (Dec 14 auditors wrote **ITEM 3 | BLOCKING_DEFECT**, ## ITEM 3 | ... and | ITEM 3 | ... |)."""
+  return re.sub(r"^[\s#>|•-]+", "", re.sub(r"[*`]", "", line)).rstrip(" |")
+
+
+ENTRY = re.compile(r"(?:\d+\.\s|ITEM\s)")
+# an ITEM line with its status, read through `plain`
+STATUS = re.compile(r"ITEM\s*\d+\s*(?:\||—|–|-|:)\s*(VERIFIED|BLOCKING_DEFECT|UNCHECKED)\b")
+
+
 def split_defects(body: str) -> list[str]:
   """The defects of a BLOCKING_DEFECTS body or of ITEM lines, one string each.
 
   Only numbered entries and ITEM lines count: E4.1 auditors wrote the heading over "(no entries ...)" prose.
+  E5.5: an entry starts at a line that is numbered or an ITEM line once its markdown is set aside.
   """
-  entries = [e.strip() for e in re.split(r"\n(?=\s*(?:\d+\.\s|ITEM\s))", "\n" + body)
-              if re.match(r"\s*(?:\d+\.\s|ITEM\s)", e)]
-  return [e for e in entries if not checked(e)]
+  entries: list[list[str]] = []
+  for line in body.splitlines():
+    if ENTRY.match(plain(line)):
+      entries.append([line])
+    elif entries:
+      entries[-1].append(line)
+  return [e for e in ("\n".join(lines).strip() for lines in entries) if not checked(e)]
 
 
 def checked(entry: str) -> bool:
   """E4.2.1: a numbered or ITEM line whose status is VERIFIED or UNCHECKED, which is not a defect."""
-  first = entry.splitlines()[0]
+  first = plain(entry.splitlines()[0])
   return "BLOCKING_DEFECT" not in first and bool(
-      re.match(r"\s*(?:\d+\.|ITEM\s*\d+)[^\n]{0,160}?(?:\||—|–|-|:)\s*\**(VERIFIED|UNCHECKED)\b", first))
+      re.match(r"(?:\d+\.|ITEM\s*\d+)[^\n]{0,160}?(?:\||—|–|-|:)\s*(VERIFIED|UNCHECKED)\b", first))
 
 
 def items(text: str) -> dict[str, int]:
   """Counts of the ITEM lines by status, for the log."""
-  found = re.findall(r"^\s*ITEM\s*\d+\s*\|\s*(VERIFIED|BLOCKING_DEFECT|UNCHECKED)\b", text, re.M)
+  found = [m.group(1) for m in (STATUS.match(plain(line)) for line in text.splitlines()) if m]
   return {s: found.count(s) for s in ("VERIFIED", "BLOCKING_DEFECT", "UNCHECKED")}
 
 
+def defect_items(text: str) -> list[str]:
+  """E5.5: each ITEM line marked BLOCKING_DEFECT (read through `plain`) with the lines under it up to the next ITEM
+  or marker line, so a witness written as bullets below a heading goes back with it."""
+  blocks: list[list[str]] = []
+  open_ = False
+  for line in text.splitlines():
+    m = STATUS.match(plain(line))
+    if m or MARKER.match(line):
+      open_ = bool(m) and m.group(1) == "BLOCKING_DEFECT"
+      if open_:
+        blocks.append([plain(line)])
+    elif open_ and line.strip():
+      blocks[-1].append(line.rstrip())
+  return ["\n".join(b)[:1500] for b in blocks]
+
+
 # a verdict marker at the start of its line, alone or followed by a colon and the first defect
-MARKER = re.compile(r"^[\s#*_`>]*(BLOCKING_DEFECTS|AUDIT_PASS|NO_VERDICT)[\s*_`]*(?::([^\n]*))?$", re.M)
+MARKER = re.compile(r"^[\s#*_`>-]*(BLOCKING_DEFECTS|AUDIT_PASS|NO_VERDICT)[\s*_`.]*(?::([^\n]*))?$", re.M)
 
 
 def parse(text: str) -> tuple[str, str]:
@@ -168,7 +229,8 @@ def parse(text: str) -> tuple[str, str]:
   if last and last.group(1) == "BLOCKING_DEFECTS":
     body = ((last.group(2) or "") + text[last.end():]).strip()
     return ("defects", body) if body else ("none", "")
-  items = [line.strip() for line in text.splitlines() if re.search(r"\|\s*BLOCKING_DEFECT\s*\|", line)]
+  items = defect_items(text) or [
+      line.strip() for line in text.splitlines() if re.search(r"\|\s*BLOCKING_DEFECT\s*\|", line)]
   if items:  # E4.1: item lines marked BLOCKING_DEFECT block even under a stray AUDIT_PASS
     return "defects", "\n".join(items)
   if last and last.group(1) == "AUDIT_PASS":

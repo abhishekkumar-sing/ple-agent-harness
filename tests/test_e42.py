@@ -179,7 +179,7 @@ class ImageTest(unittest.TestCase):
     self.assertTrue(asyncio.run(self.agent(PNG).read_file("plan.png")).startswith("plan.png is a binary file"))
     with mock.patch.object(serve, "VISION_READ_FILE", True):
       big = asyncio.run(self.agent(PNG + b"\0" * serve.IMAGE_MAX_BYTES).read_file("plan.png"))
-    self.assertIn("over the 2 MB limit", big)
+    self.assertIn("2 MB limit for viewing and could not be downscaled", big)  # E5.5: no PIL in the fake
 
 
 class ImageTurnTest(unittest.TestCase):
@@ -247,15 +247,17 @@ class ProbeCrashTest(unittest.TestCase):
 class AuditE42Test(unittest.TestCase):
 
   def audited(self, replies, expected=""):
-    with mock.patch.object(test_e4, "VerifySession", functools.partial(VerifySession, bash_output=expected)):
+    with mock.patch.object(test_e4, "VerifySession", functools.partial(VerifySession, bash_output=expected, expected=expected)):
       return test_e4.AuditTest.audited(self, replies)
 
   def test_the_last_phase_a_turn_asks_to_save_and_phase_b_requires_it_first(self):
     a = serve.AUDIT_PHASE_A_TURNS  # E5.2: 8; SAVE_NOW follows it, never a fixed turn
-    _, _, sent = self.audited([reply("x", tool="bash")] * a + [reply("AUDIT_PASS")])
+    # E5.5: still nothing saved, so one tool-less turn asks for the list; a reply with no list leaves NOT_SAVED
+    _, _, sent = self.audited([reply("x", tool="bash")] * a + [reply("I will check later."), reply("AUDIT_PASS")])
     self.assertEqual([m[-1] == auditor.SAVE_NOW for m in sent[:a]], [False] * (a - 1) + [True])
-    self.assertTrue(sent[a][-1].startswith("Phase A is over"))
-    self.assertIn(auditor.NOT_SAVED, sent[a][-1])
+    self.assertEqual(sent[a][-1], auditor.LIST_NOW)
+    self.assertTrue(sent[a + 1][-1].startswith("Phase A is over"))
+    self.assertIn(auditor.NOT_SAVED, sent[a + 1][-1])
 
   def test_a_defect_in_the_designers_notes_alone_is_dropped_and_counted(self):
     text = ("ITEM 1 | VERIFIED | totals match\nITEM 2 | UNCHECKED | no time\n"

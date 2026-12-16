@@ -71,6 +71,14 @@ checks while their count falls, and then the audit runs with them open instead
 of the answer being accepted unaudited. A required deliverable that does not
 exist at 180 and at 60 minutes left gets one nudge each. The probe flags an IFC
 product whose ObjectPlacement is not a placement.
+
+E5.5: a phase A that saves no expected.md gets one tool-less turn for the
+list, a verdict only in /tmp/audit/*report*.md is read, expected items test
+correctness against named sources and schemas, and markdown item lines count
+(auditor.py). read_file refuses PDFs and zips with an extraction hint,
+downscales images over 2048 px or 2 MB in the task container, keeps a turn's
+inline images under IMAGE_BUDGET bytes, and a 400 request_too_large drops the
+attached images; image-bearing requests log their size.
 """
 
 from __future__ import annotations
@@ -291,12 +299,14 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp"}
 # E5.4b: the model learns that read_file shows images (a Dec 13 run that was not told decoded PNGs into braille text)
 VISION_TOOL_NOTE = (
-    " It also opens PNG, JPEG, GIF and WebP images (up to 2 MB, 8 per turn) and shows them to you as pictures:"
+    " It also opens PNG, JPEG, GIF and WebP images (8 per turn; images over 2 MB or 2048 px are shown downscaled)"
+    " and shows them to you as pictures:"
     " view drawings this way instead of decoding pixels into text. For detail on a large sheet, save a cropped or"
     " enlarged region as a new PNG with python3 and read that."
 )
 VISION_HINT = (
-    "\n\nread_file shows the PNG, JPEG, GIF and WebP files listed above as pictures (up to 2 MB each, 8 per turn)."
+    "\n\nread_file shows the PNG, JPEG, GIF and WebP files listed above as pictures (8 per turn; images over 2 MB or"
+    " 2048 px are shown downscaled, so crop them for detail)."
     " Look at the drawings that way first. For detail, make a few targeted crops (a schedule, a legend, one plan"
     " area), not dozens of small tiles, and read them. Save crops with PIL, matplotlib.image.imsave or cv2 when one"
     " is installed; only without them write the PNG with numpy and zlib, as a standard 8-bit RGB PNG (color type 2,"
@@ -380,6 +390,37 @@ def image_problem(data: bytes, kind: str) -> str:
     return "" if ok else "it is not a complete WebP (RIFF header or size wrong)"
   return ""
 IMAGE_MAX_BYTES = 2_000_000
+# E5.5: Dec 14 device-takeoff died on a 400 request_too_large with 6800x4400 sheets attached; larger images are
+# downscaled in the task container (its python3 with PIL) to this long edge, the file on disk stays full size
+IMAGE_MAX_EDGE = 2048
+# E5.5: raw image bytes inline in one request (Vertex refuses inline data over 20 MB, base64 adds a third)
+IMAGE_BUDGET = 10_000_000
+IMAGE_TOO_LARGE = re.compile(
+    r"request_too_large|exceeds the maximum allowed size|payload too large|request entity too large", re.I)
+# E5.5: read_file returned raw PDF syntax as text 124 times in 21 Dec 14 tasks (it only refused NUL bytes)
+BINARY_HINTS = (
+    (b"%PDF", "a PDF; extract its text with bash: pdftotext -layout FILE - | head -200, or python3 with pypdf"
+              " or pdfplumber"),
+    (b"PK\x03\x04", "a zip archive (docx, xlsx and pptx are zips); inspect it with bash: unzip -l FILE, or python3"
+                    " with python-docx (docx), openpyxl (xlsx), python-pptx (pptx) or zipfile"),
+)
+# E5.5: downscales an image in the task container: argv path, out stem, max edge, max bytes; prints the saved path
+SHRINK_SCRIPT = """
+import os, sys
+from PIL import Image
+Image.MAX_IMAGE_PIXELS = None
+src, stem, edge, cap = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+im = Image.open(src)
+size = im.size
+im.thumbnail((edge, edge))
+im = im.convert("RGB")
+out = stem + ".png"
+im.save(out, "PNG", optimize=True)
+if os.path.getsize(out) > cap:
+  out = stem + ".jpg"
+  im.save(out, "JPEG", quality=85)
+print(f"{out} {size[0]}x{size[1]} {im.size[0]}x{im.size[1]}")
+"""
 IMAGE_TOKENS = 1_500  # rough prompt cost of one attached image, for the context estimate
 # images kept in the conversation: hosted models refuse requests with more than about 10; reaching this many
 # triggers a compaction first, so earlier messages are not changed between compactions
@@ -935,6 +976,38 @@ def image_count(messages: list[dict[str, Any]]) -> int:
   """How many image_url parts `messages` carry."""
   return sum(isinstance(p, dict) and p.get("type") == "image_url"
              for m in messages if isinstance(m.get("content"), list) for p in m["content"])
+
+
+def image_bytes(messages: list[dict[str, Any]]) -> int:
+  """E5.5: the raw bytes of the image data `messages` carry inline (base64 is 4/3 of it)."""
+  return sum(len(p["image_url"]["url"].partition(",")[2]) * 3 // 4
+             for m in messages if isinstance(m.get("content"), list) for p in m["content"]
+             if isinstance(p, dict) and p.get("type") == "image_url")
+
+
+def image_size(data: bytes) -> tuple[int, int] | None:
+  """E5.5: (width, height) from a PNG, GIF, WebP or JPEG header, or None."""
+  if data[:8] == b"\x89PNG\r\n\x1a\n":
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+  if data[:6] in (b"GIF87a", b"GIF89a"):
+    return int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
+  if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+    if data[12:16] == b"VP8X":
+      return int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1
+    if data[12:16] == b"VP8L":
+      bits = int.from_bytes(data[21:25], "little")
+      return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if data[12:16] == b"VP8 ":
+      return int.from_bytes(data[26:28], "little") & 0x3FFF, int.from_bytes(data[28:30], "little") & 0x3FFF
+    return None
+  if data[:2] == b"\xff\xd8":
+    i = 2
+    while i + 9 < len(data) and data[i] == 0xFF:
+      marker, length = data[i + 1], int.from_bytes(data[i + 2:i + 4], "big")
+      if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+        return int.from_bytes(data[i + 7:i + 9], "big"), int.from_bytes(data[i + 5:i + 7], "big")
+      i += 2 + length
+  return None
 
 
 def drop_old_images(messages: list[dict[str, Any]], keep: int = 1) -> None:
@@ -1552,7 +1625,7 @@ class Agent:
       if VERIFY and self.turns == CHECKLIST_TURN and await self.checklist_untouched():
         self.messages[-1]["content"] += "\n" + CHECKLIST_REMINDER
         await self.session.log("checklist reminder sent")
-      if self.images and image_count(self.messages) + len(self.images) > IMAGE_LIMIT:
+      if self.images and self.over_image_limits(self.messages):
         # E5.4d: one batch clear of all older image data, not a compaction (60 in one Dec 13 run): the prefix
         # changes once, then the conversation only grows again until the limit is next reached
         drop_old_images(self.messages, keep=0)
@@ -1844,7 +1917,8 @@ class Agent:
     names = " -o ".join(f"-iname '*{s}'" for s in DELIVERABLE_SUFFIXES)
     try:
       state = (await self.session.exec(
-          "echo '### /tmp/checklist.md'; head -c 8000 /tmp/checklist.md 2>/dev/null; echo;"
+          "mkdir -p /tmp/audit; touch /tmp/audit/.start;"  # E5.5: reports newer than this are this audit's
+          " echo '### /tmp/checklist.md'; head -c 8000 /tmp/checklist.md 2>/dev/null; echo;"
           " echo '### Deliverable-format files saved under the working directory since the start';"
           f" find {shlex.quote(self.session.workdir)} -newermt @{self.start_epoch or 0} -type f"
           f" \\( {names} \\) 2>/dev/null | head -100", timeout_sec=60)).get("output") or ""
@@ -1872,7 +1946,7 @@ class Agent:
         if not phase_b and turn == phase_a and not await self.audit_expected():
           messages.append({"role": "user", "content": auditor.SAVE_NOW})  # E4.2
         if not phase_b and turn > phase_a:  # E4.1: the designer's claims only after expected.md
-          messages.append({"role": "user", "content": await self.audit_phase_b(state)})
+          messages.append({"role": "user", "content": await self.audit_phase_b(state, messages)})
           phase_b = True
         if last:
           messages.append({"role": "user", "content": auditor.VERDICT_NOW})
@@ -1889,24 +1963,18 @@ class Agent:
                       if isinstance(args, dict) and call["name"] in AUDIT_TOOLS
                       else args if isinstance(args, str) else f"{call['name']} is not available to the auditor")
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": clip(result, 8_000)})
-          if image_count(messages) + len(self.images) > IMAGE_LIMIT:
+          if self.over_image_limits(messages):
             drop_old_images(messages, keep=0)
           self.attach_images(messages)
           continue
         final = visible(reply.text)
         if not phase_b:  # a reply ends phase A early; a verdict before phase B does not count
           messages.append(reply.message())
-          messages.append({"role": "user", "content": await self.audit_phase_b(state)})
+          messages.append({"role": "user", "content": await self.audit_phase_b(state, messages)})
           phase_b = True
           continue
-        verdict, body = auditor.parse(final)
-        if verdict == "defects":  # E4.2: a defect in the designer's /tmp notes alone sends no one back
-          entries = auditor.split_defects(body)  # numbered entries and ITEM lines only
-          kept_defects = [d for d in entries if not auditor.notes_only(d, self.session.workdir)]
-          dropped += len(entries) - len(kept_defects)
-          body = "\n".join(kept_defects)
-          # every defect was about the notes: a pass; a heading over no entries: no verdict
-          verdict = "defects" if kept_defects else "pass" if entries else "none"
+        verdict, body, n = self.judge(final)
+        dropped += n
         if verdict != "none" or last or auditor.MARKER.search(final):  # E4.2.1: NO_VERDICT is an answer
           break
         if reply.text:
@@ -1914,6 +1982,13 @@ class Agent:
         messages.append({"role": "user", "content": auditor.VERDICT_NOW})
     finally:
       self.tools, self.auditing = kept, False
+    if verdict == "none" and not auditor.MARKER.search(final):  # E5.5: the verdict only in a saved report
+      saved = await self.audit_saved_report()
+      if saved:
+        verdict, body, n = self.judge(saved)
+        dropped += n
+        final = (final + "\n\n" if final else "") + "[read from /tmp/audit report files]\n" + saved
+        await self.session.log(f"audit n={self.audits} verdict from saved report chars={len(saved)}")
     counts = auditor.items(final)
     self.last_verdict = verdict
     line = (f"audit n={self.audits} verdict={verdict} turns={turn} defects_chars={len(body)}"
@@ -1932,6 +2007,48 @@ class Agent:
         pass
     return body if verdict == "defects" else ""
 
+  def judge(self, text: str) -> tuple[str, str, int]:
+    """An auditor reply's (verdict, blocking defects, defects dropped as aimed only at the designer's notes)."""
+    verdict, body = auditor.parse(text)
+    if verdict != "defects":
+      return verdict, body, 0
+    entries = auditor.split_defects(body)  # E4.2: numbered entries and ITEM lines only
+    kept = [d for d in entries if not auditor.notes_only(d, self.session.workdir)]
+    # every defect was about the notes: a pass; a heading over no entries: no verdict
+    return ("defects" if kept else "pass" if entries else "none"), "\n".join(kept), len(entries) - len(kept)
+
+  async def audit_saved_report(self) -> str:
+    """E5.5: the text of /tmp/audit/*report*.md files this audit wrote (Dec 14 foundation-strategy: the auditor
+    saved its ITEM lines to /tmp/audit/final_report.md and its reply held no verdict), or ""."""
+    try:
+      return ((await self.session.exec(
+          "find /tmp/audit -maxdepth 1 -type f -iname '*report*.md' -newer /tmp/audit/.start"
+          " -exec cat {} + 2>/dev/null | head -c 16000", timeout_sec=30)).get("output") or "").strip()
+    except taskbridge.TaskError:
+      return ""
+
+  async def audit_rescue(self, messages: list[dict[str, Any]]) -> str:
+    """E5.5: one tool-less turn for the expected items when phase A saved none; saves the list and returns it."""
+    messages.append({"role": "user", "content": auditor.LIST_NOW})
+    try:
+      reply = await self.complete(tool_choice="none", messages=messages)
+    except (openai.APIError, StreamCut, OutOfTime, asyncio.TimeoutError) as exc:
+      await self.session.log(f"audit expected rescue failed: {str(exc)[:200]}")
+      messages.pop()
+      return ""
+    text = visible(reply.text).strip()
+    messages.append(reply.message() if not reply.calls else {"role": "assistant", "content": text or "(no list)"})
+    if not re.search(r"^\W*\d+[.)]\s", text, re.M):
+      await self.session.log(f"audit expected rescue: no numbered list (chars={len(text)})")
+      return ""
+    text = text[:8000]
+    try:
+      await self.session.write_file("/tmp/audit/expected.md", text + "\n")
+    except taskbridge.TaskError as exc:
+      await self.session.log(f"audit expected rescue: save failed: {str(exc)[:200]}")
+    await self.session.log(f"audit expected rescue saved chars={len(text)}")
+    return text
+
   async def audit_expected(self) -> str:
     """The auditor's saved /tmp/audit/expected.md (its first 8,000 characters), or ""."""
     try:
@@ -1940,9 +2057,12 @@ class Agent:
     except taskbridge.TaskError:
       return ""
 
-  async def audit_phase_b(self, state: str) -> str:
-    """The phase B message: the auditor's saved /tmp/audit/expected.md, then the designer's checklist and files."""
-    expected = await self.audit_expected()
+  async def audit_phase_b(self, state: str, messages: list[dict[str, Any]]) -> str:
+    """The phase B message: the auditor's saved /tmp/audit/expected.md, then the designer's checklist and files.
+
+    E5.5: when none is saved, `audit_rescue` asks for the list once without tools (it adds to `messages`).
+    """
+    expected = await self.audit_expected() or await self.audit_rescue(messages)
     await self.session.log(f"audit phase B expected_chars={len(expected)}")
     return auditor.PHASE_B.format(expected=expected or auditor.NOT_SAVED, state=state)
 
@@ -2161,6 +2281,9 @@ class Agent:
     waits = iter(RETRY_WAITS)
     sent = self.messages if messages is None else messages
     while True:
+      if image_count(sent):  # E5.5: no request size was logged when device-takeoff got request_too_large
+        await self.session.log(f"request bytes={len(json.dumps(sent))} images={image_count(sent)}"
+                               f" image_bytes={image_bytes(sent)}")
       try:
         reply = await self.stream(sent, tool_choice, reserve, head)
         if reply.finish is None:
@@ -2200,7 +2323,8 @@ class Agent:
 
     At most IMAGE_RETRIES times a run, so a server that keeps refusing cannot loop forever.
     """
-    if not IMAGE_REFUSED.search(error) or self.image_retries >= IMAGE_RETRIES:
+    too_large = bool(IMAGE_TOO_LARGE.search(error))  # E5.5
+    if not (too_large or IMAGE_REFUSED.search(error)) or self.image_retries >= IMAGE_RETRIES:
       return False
     shown = [m for m in messages if isinstance(m.get("content"), list)
              and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m["content"])]
@@ -2211,6 +2335,12 @@ class Agent:
     drop_old_images(messages, keep=0)
     self.image_retries += 1
     await self.session.log(f"image 400 n={self.image_retries}: dropped images of {', '.join(paths)[:300]}")
+    if too_large:
+      messages.append({"role": "user", "content": (
+          "The model server refused the request as too large, so the attached images were removed from the"
+          f" conversation: {', '.join(paths) or 'the last attached images'}. Read fewer images per turn, or crops"
+          f" of the regions you need (at most {IMAGE_MAX_EDGE} px on the long edge).")})
+      return True
     messages.append({"role": "user", "content": (
         "The model server refused an attached image as malformed or corrupted, so the images were removed from"
         f" the conversation: {', '.join(paths) or 'the last attached images'}. Do not read those files again as"
@@ -2733,23 +2863,66 @@ class Agent:
     if kind:
       if len(self.images) >= IMAGE_LIMIT:
         return f"{path} not loaded: at most {IMAGE_LIMIT} images per turn; read it in a later turn"
-      if len(data) > IMAGE_MAX_BYTES:
-        return (f"{path} is an image of {len(data) // 1000} KB, over the {IMAGE_MAX_BYTES // 1_000_000} MB"
-                " limit for viewing; save a smaller copy (python3 with PIL) and read that")
       problem = image_problem(data, kind)
       if problem:
         await self.session.log(f"image refused {path}: {problem}")
         return f"{path} was not loaded: {problem}. " + IMAGE_RESAVE
+      dims, note = image_size(data), ""
+      if len(data) > IMAGE_MAX_BYTES or (dims and max(dims) > IMAGE_MAX_EDGE):
+        shrunk = await self.shrink_image(path)
+        if not shrunk:
+          size = f"{dims[0]}x{dims[1]} px, " if dims else ""
+          return (f"{path} ({size}{len(data) // 1000} KB) is over the {IMAGE_MAX_EDGE} px /"
+                  f" {IMAGE_MAX_BYTES // 1_000_000} MB limit for viewing and could not be downscaled here; save a"
+                  " smaller copy or crops of the regions you need (python3 with PIL) and read those")
+        data, kind, dims, note = shrunk
+      pending = self.pending_image_bytes()
+      if pending + len(data) > IMAGE_BUDGET:
+        return (f"{path} not loaded: this turn's images already hold {pending // 1000} KB, near the request size"
+                " limit; read it in a later turn")
       self.images.append((path, f"data:{kind};base64,{base64.b64encode(data).decode()}"))
-      size = (f"{int.from_bytes(data[16:20], 'big')}x{int.from_bytes(data[20:24], 'big')}, "
-              if data[:8] == b"\x89PNG\r\n\x1a\n" else "")
-      return f"[Image loaded: {path} ({size}{len(data) // 1000} KB); attached in the next user message]"
+      size = f"{dims[0]}x{dims[1]}, " if dims else ""
+      return f"[Image loaded: {path} ({size}{len(data) // 1000} KB{note}); attached in the next user message]"
+    hint = next((h for sig, h in BINARY_HINTS if data.startswith(sig)), None)  # by content: .pdf, .docx ...
+    if hint:
+      return f"{path} is {hint.replace('FILE', shlex.quote(path))}. read_file shows text files only."
     if b"\0" in data[:8192]:
       return (
           f"{path} is a binary file ({len(data)} bytes); inspect it with bash"
           " (python3, unzip -l, ...)"
       )
     return data.decode("utf-8", "replace") or "(empty file)"
+
+  async def shrink_image(self, path: str) -> tuple[bytes, str, tuple[int, int], str] | None:
+    """E5.5: a copy of an oversized image downscaled in the task container with its python3 and PIL, as (data,
+    MIME type, size, note), or None when that fails (no PIL there, an unreadable file)."""
+    stem = "/tmp/harness_views/" + hashlib.sha1(path.encode()).hexdigest()[:12]
+    command = (f"mkdir -p /tmp/harness_views && python3 - {shlex.quote(self.path(path))} {stem} {IMAGE_MAX_EDGE}"
+               f" {IMAGE_MAX_BYTES} <<'SHRINK'\n{SHRINK_SCRIPT}\nSHRINK")
+    try:
+      result = await self.session.exec(command, timeout_sec=120)
+      out, full, shown = ((result.get("output") or "").strip().splitlines() or [""])[-1].split(" ")
+      data = await self.session.read_file(out)
+    except (taskbridge.TaskError, ValueError) as exc:
+      await self.session.log(f"image shrink failed {path}: {str(exc)[:200]}")
+      return None
+    if result.get("exit_code") or len(data) > IMAGE_MAX_BYTES:
+      await self.session.log(f"image shrink failed {path}: exit {result.get('exit_code')}, {len(data)} bytes")
+      return None
+    width, height = (int(v) for v in shown.split("x"))
+    await self.session.log(f"image shrunk {path}: {full} -> {shown}, {len(data)} bytes")
+    kind = "image/jpeg" if out.endswith(".jpg") else "image/png"
+    return data, kind, (width, height), (f"; downscaled from {full} px for viewing, the file itself is unchanged:"
+                                         " crop regions of it for detail")
+
+  def over_image_limits(self, messages: list[dict[str, Any]]) -> bool:
+    """Whether `messages` plus this turn's images pass the image count (E4.2) or the inline byte budget (E5.5)."""
+    return (image_count(messages) + len(self.images) > IMAGE_LIMIT
+            or image_bytes(messages) + self.pending_image_bytes() > IMAGE_BUDGET)
+
+  def pending_image_bytes(self) -> int:
+    """E5.5: the raw bytes of the images read_file loaded this turn."""
+    return sum(len(u.partition(",")[2]) * 3 // 4 for _, u in self.images)
 
   def attach_images(self, messages: list[dict[str, Any]]) -> None:
     """E4.2: appends the images read_file loaded this turn as one user message (never in a tool message)."""
