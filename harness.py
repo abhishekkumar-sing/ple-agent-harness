@@ -73,10 +73,10 @@ exist at 180 and at 60 minutes left gets one nudge each. The probe flags an IFC
 product whose ObjectPlacement is not a placement.
 
 E5.5: a phase A that saves no expected.md gets one tool-less turn for the
-list, a verdict only in /tmp/audit/*report*.md is read, expected items test
+list, a reply without item lines reads /tmp/audit/*report*.md, expected items test
 correctness against named sources and schemas, and markdown item lines count
 (auditor.py). read_file refuses PDFs and zips with an extraction hint,
-downscales images over 2048 px or 2 MB in the task container, keeps a turn's
+downscales images over 3000 px or 2 MB in the task container, keeps a turn's
 inline images under IMAGE_BUDGET bytes, and a 400 request_too_large drops the
 attached images; image-bearing requests log their size.
 """
@@ -299,14 +299,14 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp"}
 # E5.4b: the model learns that read_file shows images (a Dec 13 run that was not told decoded PNGs into braille text)
 VISION_TOOL_NOTE = (
-    " It also opens PNG, JPEG, GIF and WebP images (8 per turn; images over 2 MB or 2048 px are shown downscaled)"
+    " It also opens PNG, JPEG, GIF and WebP images (8 per turn; images over 2 MB or 3000 px are shown downscaled)"
     " and shows them to you as pictures:"
     " view drawings this way instead of decoding pixels into text. For detail on a large sheet, save a cropped or"
     " enlarged region as a new PNG with python3 and read that."
 )
 VISION_HINT = (
     "\n\nread_file shows the PNG, JPEG, GIF and WebP files listed above as pictures (8 per turn; images over 2 MB or"
-    " 2048 px are shown downscaled, so crop them for detail)."
+    " 3000 px are shown downscaled, so crop them for detail)."
     " Look at the drawings that way first. For detail, make a few targeted crops (a schedule, a legend, one plan"
     " area), not dozens of small tiles, and read them. Save crops with PIL, matplotlib.image.imsave or cv2 when one"
     " is installed; only without them write the PNG with numpy and zlib, as a standard 8-bit RGB PNG (color type 2,"
@@ -392,7 +392,7 @@ def image_problem(data: bytes, kind: str) -> str:
 IMAGE_MAX_BYTES = 2_000_000
 # E5.5: Dec 14 device-takeoff died on a 400 request_too_large with 6800x4400 sheets attached; larger images are
 # downscaled in the task container (its python3 with PIL) to this long edge, the file on disk stays full size
-IMAGE_MAX_EDGE = 2048
+IMAGE_MAX_EDGE = 3000
 # E5.5: raw image bytes inline in one request (Vertex refuses inline data over 20 MB, base64 adds a third)
 IMAGE_BUDGET = 10_000_000
 IMAGE_TOO_LARGE = re.compile(
@@ -1982,10 +1982,12 @@ class Agent:
         messages.append({"role": "user", "content": auditor.VERDICT_NOW})
     finally:
       self.tools, self.auditing = kept, False
-    if verdict == "none" and not auditor.MARKER.search(final):  # E5.5: the verdict only in a saved report
+    if not any(auditor.items(final).values()):  # E5.5: no item lines in the reply, even with a marker
       saved = await self.audit_saved_report()
-      if saved:
-        verdict, body, n = self.judge(saved)
+      saved_verdict, saved_body, n = self.judge(saved) if saved else ("none", "", 0)
+      # a report's defects beat the reply's AUDIT_PASS or NO_VERDICT; any report verdict beats no marker at all
+      if saved and verdict != "defects" and (saved_verdict == "defects" or not auditor.MARKER.search(final)):
+        verdict, body = saved_verdict, saved_body
         dropped += n
         final = (final + "\n\n" if final else "") + "[read from /tmp/audit report files]\n" + saved
         await self.session.log(f"audit n={self.audits} verdict from saved report chars={len(saved)}")

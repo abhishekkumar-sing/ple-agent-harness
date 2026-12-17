@@ -95,10 +95,29 @@ class SavedReportTest(unittest.TestCase):
     self.assertIn("BUT: Not cited in /app/files/constraint_register.xlsx", findings)  # the witness under it
     self.assertEqual(answer, "done, fixed")
 
-  def test_an_answered_reply_never_reads_report_files(self):
+  def test_a_reply_with_item_lines_never_reads_report_files(self):
     for text in ("ITEM 1 | UNCHECKED | no time\nNO_VERDICT", "ITEM 1 | VERIFIED | ok\nAUDIT_PASS"):
       agent, _, _ = audited(self, [reply("expected.md saved"), reply(text)], bash_output=FOUNDATION)
       self.assertFalse(any(c.startswith("find /tmp/audit") for c in agent.session.commands))
+
+  def test_a_bare_marker_with_no_item_lines_loses_to_the_reports_defects(self):
+    for text in ("AUDIT_PASS", "NO_VERDICT"):
+      agent, answer, _ = audited(self, [reply("expected.md saved"), reply(text)], bash_output=FOUNDATION)
+      self.assertTrue(any(c.startswith("find /tmp/audit") for c in agent.session.commands), text)
+      line = next(l for l in agent.session.logs if l.startswith("audit n=1 verdict="))
+      self.assertIn("verdict=defects", line, text)
+      findings = next(m["content"] for m in agent.messages if m["role"] == "user"
+                      and "independent reviewer" in m["content"])
+      self.assertIn("ITEM 3 | BLOCKING_DEFECT | Bearing Capacity Methods", findings, text)
+      self.assertEqual(answer, "done, fixed")
+
+  def test_a_bare_marker_keeps_its_verdict_when_the_report_has_no_defects(self):
+    report = "## ITEM 1 | VERIFIED | ok\n"
+    for text, verdict in (("AUDIT_PASS", "pass"), ("NO_VERDICT", "none")):
+      agent, _, _ = audited(self, [reply("expected.md saved"), reply(text)], bash_output=report)
+      line = next(l for l in agent.session.logs if l.startswith("audit n=1 verdict="))
+      self.assertIn(f"verdict={verdict} ", line, text)
+      self.assertFalse(any("verdict from saved report" in l for l in agent.session.logs), text)
 
   def test_the_prompt_asks_for_the_verdict_in_the_reply(self):
     self.assertIn("Write the item list and the marker in your reply itself", auditor.SYSTEM)
@@ -160,7 +179,7 @@ class ImageSizeTest(unittest.TestCase):
     self.assertIsNone(serve.image_size(b"not an image"))
 
 
-def big_png(width=2400, height=1600) -> bytes:
+def big_png(width=3200, height=1600) -> bytes:
   return png(width, height, rows=b"".join(b"\0" + b"\x10\x20\x30" * width for _ in range(height)))
 
 
@@ -181,24 +200,24 @@ class ShrinkTest(unittest.TestCase):
     return serve.Agent(session)
 
   def test_an_oversized_sheet_is_downscaled_in_the_container_and_the_note_says_so(self):
-    small = png(2048, 1365)
-    agent = self.agent(big_png(), "/tmp/harness_views/x.png 2400x1600 2048x1365", small)
+    small = png(3000, 1500)
+    agent = self.agent(big_png(), "/tmp/harness_views/x.png 3200x1600 3000x1500", small)
     with mock.patch.object(serve, "VISION_READ_FILE", True):
       out = asyncio.run(agent.read_file("sheets/E-101.png"))
-    self.assertTrue(out.startswith("[Image loaded: sheets/E-101.png (2048x1365, "))
-    self.assertIn("downscaled from 2400x1600 px for viewing, the file itself is unchanged", out)
+    self.assertTrue(out.startswith("[Image loaded: sheets/E-101.png (3000x1500, "))
+    self.assertIn("downscaled from 3200x1600 px for viewing, the file itself is unchanged", out)
     self.assertEqual(agent.images[0][1], "data:image/png;base64," + base64.b64encode(small).decode())
     command = agent.session.commands[0]
     self.assertIn("python3 - /app/files/sheets/E-101.png /tmp/harness_views/", command)
     self.assertIn(f" {serve.IMAGE_MAX_EDGE} {serve.IMAGE_MAX_BYTES} <<'SHRINK'", command)
-    self.assertTrue(any(l.startswith("image shrunk sheets/E-101.png: 2400x1600 -> 2048x1365")
+    self.assertTrue(any(l.startswith("image shrunk sheets/E-101.png: 3200x1600 -> 3000x1500")
                         for l in agent.session.logs))
 
   def test_without_pil_the_sheet_is_refused_with_its_size(self):
     agent = self.agent(big_png(), "ModuleNotFoundError: No module named 'PIL'", exit_code=1)
     with mock.patch.object(serve, "VISION_READ_FILE", True):
       out = asyncio.run(agent.read_file("sheets/E-101.png"))
-    self.assertIn("(2400x1600 px, ", out)
+    self.assertIn("(3200x1600 px, ", out)
     self.assertIn("could not be downscaled here; save a smaller copy or crops", out)
     self.assertEqual(agent.images, [])
 
