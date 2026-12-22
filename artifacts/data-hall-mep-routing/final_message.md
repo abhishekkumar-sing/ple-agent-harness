@@ -1,0 +1,19 @@
+All deliverables verified on disk just now (paths, sizes, syntax, schema, and every headline number read back out of the saved files):
+
+## Deliverables — `/app/files/dc_model__hall_seed000_d000__mep_routing/output/`
+
+**`output/solution.py`** — 128 259 B, `ast.parse` clean, imports only stdlib + `numpy` + `ifcopenshell` 0.8.4, **0** references to `input/` or `.png` (all seven sheets' data baked as literals), writes to `sys.argv[1]` (default `output/model.ifc`) and the log beside it. Measured run: **27.5 s** wall (< 300 s), exit 0, headless.
+
+**`output/model.ifc`** — 4 317 556 B. `FILE_SCHEMA(('IFC4'))`, `ifcopenshell.validate(..., express_rules=True)` → **0 errors**, 1 601 products / **1 598 IfcExtrudedAreaSolid**, **1598/1598** profiles with a **2D** `OuterCurve`, length unit `SI_UNIT(.METRE., .MILLI.)`, 3 IfcSystem + 16 IfcGroup + 2 IfcRelContainedInSpatialStructure + 3 662 pset relations. Harness probe (independent, `ifcopenshell.geom`): extent **27.400 × 21.400 × 5.300 m**, cabinet max dim **2.200 m**, classes IfcFurniture=128 ("Rack"), IfcColumn=6, IfcAirTerminalBox=10, IfcElectricDistributionBoard=153, IfcDistributionControlElement=73, IfcCableCarrierSegment=141, IfcPipeSegment=45, IfcRoof=4, IfcPlate=959, IfcBeam=74, IfcWall=4, IfcSlab=1; `hard_flags 0`, `file_sanity_flags 0`.
+
+**`output/reconciliation.json`** — 26 770 B, `json.load` OK: keys task / units / modelling_contract / sheets / **21 numeric notes** (note, source sheet, value_mm, how applied) / **8 design decisions** / full `measured_results` + `gates`.
+
+## Verified results (script's own read-back audit of the written file; `gates` all true)
+* **Clash gate:** 159 302 candidate pairs examined, **0** overlapping > 2 mm on all three axes; same-service junction overlap max **0.00 mm**; probe independently: "clashes over 2 mm in the declared units: **0**" (its "within 25 mm" pairs are the intended butt joints: tray drops into tray ×140, onto cabinet tops ×128, CHW junctions ×51). Columns full height 0…+4 800 and never penetrated; the 25.4 mm insulation is inside every CHW solid (219.1 mm envelope).
+* **Connectivity gate:** CHW 45 / TRAY 141 / BUS 141 segments → **1 component each**, entry reached at **0.0 mm** (CHW 10 500,0,+3 900 · TRAY 10 150,0,+3 590 · BUS 10 950,0,+3 060); row coverage **100 %** on R1–R6 × 3 services inside the 2 500 mm transverse limit; every CRAH **≤ 0.1 mm** from insulated CHW, including perimeter CR‑4/5/6/7.
+* **Code:** headroom **2 900** (≥2 600); min clearance below a deflector **490.5** (≥460; SP‑04 vs CHW main crown 4 009.5); NFPA‑13 obstructions **0**; containment roofs without a head **0** (10 pendent heads at +2 700); tray↔busway separation on one axis **320** (≥300); CHW in any PDU 1 800 dedicated space **0**; under‑floor length **0.0 m** for all three services (plenum left clear).
+* **Efficiency:** runs 163.9 + 122.8 + 122.0 = **408.9 m** (+137.3 m of 273 drops/taps; 546.2 m total centreline).
+* **Contract:** facings uniform per row and alternating (R1/R3/R5 180°, R2/R4/R6 0°, 128 racks) about footprint centres, 0 products missing `PlacementRelTo`, 16 `Pset_DCM_*` names over 3 662 instances.
+* **Diagnostics:** per‑head clearance, PDU‑top→CHW (free‑space gap 591.8–645.0 mm, vertical 590.4 mm; over‑the‑PDU value null by design), per‑segment tier/elevation (`in_clear_height_band_mm = 0`), supports not modelled (`hangers = 0`, 1 200 mm pitch vs the 3 000 mm A‑602 limit), 273 `Drop/Tap/Termination` elements.
+
+`/tmp/checklist.md` (63 items, 0 unticked) and `/tmp/summary.md` hold the clause-by-clause verification; last-known-good copies are in `/tmp/backup_{solution,model,recon}_final.*`.

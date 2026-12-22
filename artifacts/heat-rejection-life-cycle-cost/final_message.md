@@ -1,0 +1,12 @@
+**Final summary — objective search complete, submission unchanged (it was already the optimum found).**
+
+**Deliverable:** `/filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip` (105,514 B, 8 files; mirrored at `/filesystem/output/submission.zip`; identical to `/tmp/best_passing`). My verifier on the unzipped archive: **PASS 674 / FAIL 0**; harness file-sanity: 0 flags.
+
+**Contents:** per plant `CT_SCHEDULE_P.dxf` (M-CTWR-SCHD text rows, one closed M-CTWR-PLAN polyline per cell in M-401 Rev C feet coordinates, G-TBLK rev C) and `CT_CALC_P.xlsx` (DesignPoint achieved values; OffDesign 180 station bins × 17 numeric columns, hours 8,760; WaterBalance; Energy; LifeCycleCost), plus `constraint_register.csv` (64 rows, 0 superseded/cancelled-doc authorities) and `design_basis.md` (3 governing-constraint lines, 3 conflict lines, full method, conflicts, exceptions).
+
+**Selected designs (all 450-ton CTX-0900-S cells, DE-2 0.002 % drift, SS-304, VFD, LOSS-FACTOR declared, basin heaters NO per 41 °F 99.6 % DB):**
+- **CUP** 4×cells, 2,700 gpm, floor 78 °F / offset 9 °F, COC 4.79 — zero violations; governing *electrical capacity* margin 0.0000 (peak 528.0 = MCC 528.0 kW); NS −217,031 $
+- **ANNEX** 4×cells, 2,700 gpm, floor 78 / offset 11, COC 4.69 — governing *water allocation* −0.0060 (makeup 12,680 vs 12,600 kgal, a shortfall inherited from the amended allocation; no design meets it); NS −160,840 $
+- **LAB** 3×cells, 2,025 gpm, floor 65 / offset 11, COC 3.86 — governing *electrical capacity* −0.0268 (no LAB flow window between the 675 gpm cell minimum and the redundancy ceiling meets 641.1 kW); NS **+250,326 $**
+
+**Bounded optimization this turn:** CWSMIN 68–88 °F scanned per plant (plus earlier offset 9–16 and full model/count/material/eliminator/flow scans) — net savings is monotone worse away from the shipped setpoints; higher floors add chiller-COP loss exceeding cube-law fan savings and even breach the MCC (CUP fl88, 531.3 kW) or the 95 °F machine limit (off ≥12). CUP/ANNEX q=2,700 and n=4 are pinned at the DC-02 6.6 minimum-cell-flow corner; COCs sit at the WT-01/PSI allowable at each design CWR. Total package NS improved +85 k$ earlier via the offset re-optimization and a fixed cold-start staging defect in the simulation basis; every element kept is constraint-feasible or a documented, justified exception.

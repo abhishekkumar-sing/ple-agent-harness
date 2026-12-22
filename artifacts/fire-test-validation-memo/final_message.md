@@ -1,0 +1,17 @@
+Both deliverables are final, verified, and in place. Summary of the work and the answers you asked for:
+
+**Files**
+- `output/CFDME-2025-041_E119_companion_validation_memo_revA.docx` — Word memo (rev A, 10/10/2025, to Falk), 16 sections + 3 appendices, 14 tables, renders to 21 pages.
+- `output/CFDME-2025-041_E119_companion_validation_memo_paragraph_for_B_Rennert_revA.txt` — the sendable paragraph for Bianca, a verbatim copy of memo §15 with the stamp boundary.
+
+**The straight answer: no, it did not validate.** Reported in the Validation Procedure rev 2 §3 form (Table 1): **S = 131 min** (interpolated crossing 130.94 min), **D = 118 min**, **E = +13 min = 11.0 % of D**, acceptance criterion **|E| ≤ 10 % of D = 11.8 min** — exceeded by **1.2 min (1.0 % of D)**; **u_val = 8.77 min, reported ±9 min** (√(4² + 6² + 5²) min) — exceeded by **4.2 min**. Since |E| is larger than u_val, the discrepancy is resolved, actionable and model-side, not scatter. Largest prediction that would have cleared: **129.8 min**. Neither limit was adjusted.
+
+**Assembly identity:** the run is the certified assembly — rests on the dimensioned drawing (50/205/50 mm, 305 mm, ties at 600 mm × 450 mm), the CSV header naming OAS-WUI-01_revC, the snappyHexMesh log (07:14:22–10:26:53 MST, 86,272 cells), the job-accounting row, and Ironwood §1.2's construction description. **RevD is excluded**: it arrived at 16:12 MST, 5 h 45 min after the run was signed off and 8 h 58 min after the mesh build began, appears in no run record, and adopting it would void certification coverage and trigger SOW §8.
+
+**Stub:** withdrawn as framed — it predicted "±5 min of 120 min"; 120 min is Ironwood's rating increment, not a test value (D = 118 min), and ±5 min is not our criterion.
+
+**Bianca's 129 min:** recorded as a transmittal, **not adopted** — no reissued −R1 report, no vendor certificate, no supersession statement; §6's sequence is unmet and the calibration of record is Red Butte's own (RBFMT-CAL-25-0812-TC, 08/12/2025). Hypothetically it would give E = +2 min inside a 12.9 min band.
+
+**The two comparisons:** criterion separation 45 min (test) vs 45.2 min (run) — response shape is right; governing point above the nine-point mean at governance 85.0 °C (test) vs 91.2 °C (run), **6.2 °C ≈ 7 % wider** — the tie-path conductance is under-predicted, so the model heats too slowly and over-predicts endurance, the Modeling Standard §6 precedent exactly.
+
+**Rework** belongs to the case and its record (setup reconstruction — no `system/` tree, no fvSolution/fvSchemes, no grid/convergence report or QoI definition; exposure audit; property-set identification; tie/cavity refinement; re-run; re-issue §7) and **has not started**: zero rework hours booked, no run after JobID 41304, no §7 draft, both change orders silent. It is firm-side work on our own lines, not a change order to Ocotillo. §7 and §8 cannot be signed, the 11/07/2025 milestone should move, and the revD decision is yours now. The wildfire claim is neither supported nor refuted by this result; closing it needs real wildfire test data that does not exist on the server, and any such comparison must be reported in the same S, D, E, u_val table form. Only Ironwood (Kettering) may touch the rating, which today remains **1 hour (60 min)**. Checklist: **item 7 closes; 2, 3, 4, 5, 9, 10 open, item 6 advanced**; overall **Pending**. Stamp carried verbatim: "CFD thermal analysis only. Fire-resistance rating certified separately by others."

@@ -1,0 +1,14 @@
+**Optimisation pass — result: no cheaper feasible programme found; deliverable kept and strengthened.**
+
+I modelled the only genuine cost lever the documents leave (everything else — flows, duties, volumes, displacement counts, doses, packages, routes, turnover method — is dictated by cl.3.2–3.8 and the vendor data, not tradable):
+
+- **Decision variables:** start hour of each of the 65 scheduled activities on the fixed 3-unit fleet (FS‑600‑A/B, FS‑1200‑A) and 2‑crew establishment.
+- **Objective (cl.3.10):** $790/$430 per unit‑day held (once per unit per calendar day) + $820 per crew per 12‑h shift window + water $6.20/1,000 gal metered, $19.80/1,000 above the day's allocation (≤30,000 gal/day hauled) + fixed effluent $9,111.41 + chemicals $8,060.00.
+- **Hard constraints in the search:** cl.3.1 stage DAG incl. the 336‑h film cure, one unit per circuit at a time, ≤2 crews, FS‑1200‑A not before h 48 (SI‑05), 62,000 gal/day metered cut to 31,000 (days 2–3) and nil (day 6) by SI‑04, 92,000 gal/day at the meter, TM1 144 / TM2 528 / TM3 1056 / TM4 1128 h.
+- **Search:** best‑position + circuit‑suffix block moves to a fixed point, then **4,386 randomised restarts** (330 s), every candidate re‑validated by an independent checker. **Nothing beat the booked $45,035.29 of variable cost ($62,191.21 total).** A cap‑free diagnostic re‑climbs only to $42,380, and the crude relaxation bound ($28,445) is unreachable because the eight 24‑h cl.3.4 cleaning dwells are 192 of 246.4 attended hours and the 14‑day cure forces a $1,650 re‑mobilisation for final fill.
+
+**Change made:** `MOP.md` gained §12.1 recording the variables, objective, constraint set, search and result (plus one precision fix in §12 (b): a unit released for the film‑formation hold is not held during it, cl.3.10 a). All six other files are byte‑identical to the last passing version.
+
+**Final deliverable:** `/filesystem/final_batch4__mechanical_task5_pcw_flush_mop__blind/output/submission.zip` (61,678 B, identical copy at `/filesystem/output/submission.zip`), 7 members, `testzip()` clean, harness probe 0 sanity/hard flags; fresh‑unzip verifiers: **val2 1,708 checks / 0 failures**, chemchk 0 problems, finalscan clean apart from the 4 documented programme‑wide `ALL` rows.
+
+Key numbers: flows 1184/628/724/364/480/364/300/156 gpm at 3.29–4.04 ft/s; tightest head margin C7 0.0583; sewer 496,284 ≤ 500,000 gal + haul 26,467 gal; draw 607,259 gal, peak day 91,589/92,000 → **governing constraint for C1–C8: site daily water allocation, margin 0.0045**; rinses 6/6/6/8/8/8/8/6 displacements with 7 cascades (38,266 gal handed on); turnover RETAIN_AND_TOP_UP, zero turnover effluent; last finish 651.6 h inside TM1–TM4; **cost $62,191.21** = rent 17,290 (31 unit‑days) + crews 22,960 (28 shifts) + water 4,769.80 + effluent 9,111.41 + chemicals 8,060.00; register 92 rows, no superseded/cancelled authority cited (rejected documents confined to MOP §13).

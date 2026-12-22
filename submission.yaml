@@ -13,19 +13,20 @@
 # limitations under the License.
 
 name: ple-agent-harness
-model_api: openai-compatible/qwen3.8-flash-next
-model_base_url: https://llm.example.org/v1
+model_api: google-cloud/gemini-4-neon
 install: >-
   UV_PROJECT_ENVIRONMENT=/opt/harness/venv
   uv sync --locked --no-dev --no-install-project --python 3.12 --project {src}
 serve: /opt/harness/venv/bin/python {src}/serve.py
 env:
-  REASONING_EFFORT: "xhigh"
-  MAX_OUTPUT_TOKENS: "32000"
-  THINKING_TOKEN_BUDGET: "8000"
+  REASONING_EFFORT: "high"
+  MAX_OUTPUT_TOKENS: "65536"
   EXIT_CHECKS: "3"
   RECON: "1"
   VERIFY: "1"
-  COMPACT_AT_TOKENS: "90000"
+  COMPACT_AT_TOKENS: "280000"
+  COMPACT_MODE: "summarize"
+  VISION_READ_FILE: "1"
+  STRIP_REASONING_CONTENT: "1"
   OFFLOAD_OBS: "1"
   AUDITS: "1"

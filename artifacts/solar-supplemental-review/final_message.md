@@ -1,0 +1,21 @@
+Verified on disk with independent readers (zip integrity, python-docx, pandoc, LibreOffice → 22-page PDF render) — everything required exists, is non-empty, and matches the summary.
+
+## Deliverable
+**`/filesystem/Bramwick_Commons_Screen_Memo.docx`** — 57,033 bytes, valid Microsoft Word 2007+ document (zip test clean, 17 entries; python-docx reads 14 tables / 51,061 characters; LibreOffice renders 22 pages). Supplemental review memo of record, IS-BRAM-2025-07-14 (Rev 2), screen evaluation date **07/14/2025**, issued under SRP-3 Rev 3 §6, cover flagged **"SUPERSEDING MEMORANDUM"** with the §6 cross-reference box naming the superseded memo.
+
+The countersigned record was left untouched: `/filesystem/Studies/Bramwick_Commons_Screening_Memo_v1.docx` (26,864 bytes, md5 `2e4f129b0db24bc37225c2062c66eab0`).
+
+## Disposition (SRP-3 Rev 3 §6(d))
+**ADVANCE TO STUDY AGREEMENT** — not "advance without study agreement," and **not** a return to the applicant with a specified deficiency (no Screen D deficiency exists on the corrected basis).
+
+## Screens A–E, applied in the §3 order
+| Screen | Call | Basis relied on |
+|---|---|---|
+| A – aggregate DER penetration | NOT FAILED — **INCONCLUSIVE** | DIS-01 Rev 4 (eff. 03/01/2024) sets **no** feeder-level penetration threshold (§2 is program scope ≥500 kW; §3.6 is per-site); active queue 07/14/2025 = 380 rows / 321.2 MW / 53 feeders with **zero** ALN-214 rows; on-hold register (140 rows) and existing-DER extract (21 sites / 17,550 kW) carry **no feeder field** → SRP-3 §2 final ¶ |
+| B – regulation / flicker | NOT FAILED — **INCONCLUSIVE** | 12/2023 is ALN-214's last study of record and falls **inside** the 24-month window (opens 07/14/2023), so the study branch governs — but the study document and all §5(b) conductor/transformer impedance data are absent, so neither branch can be performed. The map's 4.9 MW was not used to close it |
+| C – short-circuit contribution | NOT FAILED — **INCONCLUSIVE** | No device inventory/interrupting ratings, no impedance, no feeder settings sheet, no §5(e) inverter contribution data; DPS-07 Rev 2 publishes **no numeric** coordination-margin values (§4.2(2), §5.1(c)) → both limbs untestable |
+| D – 100 % of minimum load (solar) | **PASS** | §4 basis on the §5(a) sole source (`Studies/ALN-214_AMI_Interval_Load_Export.xlsx`, sheet "AMI Interval Load"): window **07/01/2024–06/30/2025**, 35,040/35,040 intervals (0 gaps/duplicates), **9,125** intervals with 10:00–16:00 start times, **0 excluded**; daytime-window minimum **2,400 kW = 2.40 MW at 11:30 on 02/12/2025**; 1.8 MW ≤ 2.40 MW, headroom 0.60 MW (75.0 % of minimum); 0 daytime intervals ≤ 1,800 kW. The absolute annual/overnight minimum **1,100 kW (03:45, 03/23/2025)** was **not** used (§4 bars it) |
+| E – reverse power at substation | **ROUTED TO STUDY** (§3's own terms) | Limb 1 not evaluable (feeder aggregate undetermined; Larkspur Ridge transformer certified reverse-power capability nowhere of record); limb 2 — reverse-power settings (DPS-07 §4.2(3)/§5.5) not shown to be in place |
+
+## Supersession and conditions carried into the study
+Recomputation disagrees with v1 (2.40 MW vs 1.1 MW — the barred overnight minimum; v1's "60-minute" cadence and 06/24/2024–06/24/2025 window also corrected), so §4 required supersession: **the failed-screen flag on Feeder ALN-214 is withdrawn**, and the study-agreement outcome now rests on Screens B/C/E and §2 rather than on Screen D. Carried forward: DIS-01 Table 3-1 (1 MW–5 MW → initial screening + system impact study, Category 3), Table 5-1 Category 3 equipment incl. utility-owned POI recloser, TCS-02 Rev 1 §5 RTU telemetry as a PTO condition, CEL-2025-Q2 verification blocked (no inverter model of record; the PXA-2025-0231 spec sheet belongs to another application and was not substituted), SCR-HL-004's recloser conflict shown to reach Category 2 export sites only (no hold warranted), and six file actions including correction of the queue-record gap (this application appears in neither 07/14/2025 export). The hosting-map substitution is documented per §5 closing.

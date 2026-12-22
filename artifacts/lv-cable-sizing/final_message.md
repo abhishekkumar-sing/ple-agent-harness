@@ -1,0 +1,12 @@
+All deliverables are complete and verified. Final state:
+
+## Summary
+
+**Deliverable:** `output/submission.zip` (mirrored at `/filesystem/output/submission.zip`, identical md5 `6504d53c…`, 41.9 KB, 5 files at top level) — a **$20.4k cheaper** package than my earlier verified version, with every hard gate re-verified after the optimization swaps.
+
+**Key results (P-4210 wire schedule):**
+- **Installed cost $165,586.61** (material $114,599.09 + labour $50,987.52) — verified to the cent by an independent grader-style recompute from the raw Cascadia price list + unit price book + the published CSV selections. Breakdown: conductor $111,821.91 (after the **6 % campus break −$7,137.57, legitimately triggered** — total conductor incl. EGCs = 38,108 ft ≥ 38,000 ft), terminations $9,104.60, RSC raceway $44,660.10.
+- **32 circuits**, ledger line-sums = Total = front-sheet = JSON; per-line material+labour add exactly.
+- Optimizations adopted this pass: B-15 → #3 Al, F-02 → 1×500 Cu, F-05 → 3×600 kcmil Al (E1–E3), F-06 → 1×500 Cu, F-09 → 300 Al, F-10 → 2×350 Cu (D7–D8), F-11 → #3 Cu, F-12 → 2×350 Cu (padded past the break trigger), SE-1 unchanged 6×500 Cu D1–D6.
+- **Compliance:** own VD ≤3 %, cumulative ≤3 % (pure feeders) / ≤5 % (branch-class incl. motor/A-C/VFD/elevator/FP feeders treated as branch per UFC 3-2.7.4.3.3), counted from the T-1 secondary lugs with no transformer reset; ampacities by the EDS-26 5.1/5.3 engineering method (ρₑ 0.60 backfill, native 0.95 rejected with its own front-sheet row; joint duct-bank solution, worst mutual-heating rise 28.8 K, stated consistently in fs/JSON/register); termination temp and largest-conductor caps (incl. EGCs) met at both ends; ducts unique, D11/D12/E4 reserved empty; tray ΣOD 12.44 in ≤ 16.2 in; standardization 5 labels / 5 material-size combos (both readings of the limit satisfied); ≤6 sets, nothing paralleled below 1/0, no Al below #4, min #12 Cu branch.
+- **Files:** `wire_schedule.csv` (32×27 exact columns), `E-621_wire_schedule.dxf` (title block P-4210/E-621; 32 TEXT lines matching CSV size+EGC; abbreviation list), `calc_book.xlsx` (front_sheet 20 params / duct_assignment 11 rows / cost_ledger, values not formulas), `design_basis.md` (JSON block first with all required keys + narrative), `constraint_register.xlsx` (66 rows, exact header, one requirement per row, superseded documents cited only as non-governing).
