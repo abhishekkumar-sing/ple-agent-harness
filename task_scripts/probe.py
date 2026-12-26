@@ -11,7 +11,8 @@ WORKDIR and $HOME, which the graders never read. The first line is
 `probe_time=<epoch>`; then `file_sanity_flags: N`, a count the harness acts
 on, and last `hard_flags: N`, the part of it that blocks a final answer (E5).
 --require lists deliverable paths the task names (relative to WORKDIR or
-absolute); each one missing or empty is a hard flag. These are file and syntax sanity facts, NOT the grader: they do not
+absolute); each one missing, empty or (with --strays) not written since
+START_EPOCH is a hard flag. These are file and syntax sanity facts, NOT the grader: they do not
 check drawing accuracy, connectivity or code rules. E4.1: every .ifc file has
 its ISO-10303-21 framing checked as text and, where ifcopenshell is installed,
 is validated; IFC files are measured the way standard IFC tools read them, in
@@ -47,10 +48,10 @@ NOT_SOLIDS = ("IfcSpatialElement", "IfcOpeningElement", "IfcAnnotation", "IfcVir
 NO_BODY_OK = NOT_SOLIDS[1:]  # E5: never need a body; spatial elements are judged apart (see no_body_products)
 DEFECTS = []  # (kind, count) found while reporting
 # E5: kinds that make a deliverable unreadable or absent for a grader; they block a final answer. Most
-# ifcopenshell.validate errors are not among them (site models that scored 1.0 carried 2 to 44, mostly GlobalId
+# ifcopenshell.validate errors are not among them (IFC models that scored 1.0 carried 2 to 44, mostly GlobalId
 # format), only E5.2's attribute count, required-slot and positive-length checks on common entities.
 # E5.2: formulas with no cached value are a warning, not a defect: a grader read the live formulas of an uncached
-# workbook (mv-conveyance), and the hard flag made Kimi replace formulas with values.
+# workbook, and the hard flag made Kimi replace formulas with values.
 HARD = ("IFC files with broken STEP framing", "IFC files that do not parse", "IFC with no measurable geometry", "IFC products with no tessellatable body", "IFC shapes assigned to no product",
         "empty files", "required deliverables missing",
         "IFC STEP statements that do not parse", "IFC geometry with wrong STEP types", "IFC entities that break the schema")
@@ -163,7 +164,7 @@ STEP_VALUE = re.compile(r"\$|\*|#\d+|[+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|''|\.[A
                         re.I | re.S)
 # E5.2: geometry and representation entities only, per schema: ENTITY: (attribute count, required slots,
 # IfcPositiveLengthMeasure slots), from ifcopenshell 0.8.4 schema_by_name; derived slots ('*') are not required.
-# Spatial and rooted entities (IfcSite, IfcBuilding, ...) are left out: site models that scored 1.0 had
+# Spatial and rooted entities (IfcSite, IfcBuilding, ...) are left out: IFC models that scored 1.0 had
 # IfcSite with 13 attributes and IfcBuilding with 13, which the readers accept.
 # IFC4 ADD2 TC1 files also say FILE_SCHEMA(('IFC4')) and add a TagList to the point lists
 TC1 = {"IFCCARTESIANPOINTLIST2D": 2, "IFCCARTESIANPOINTLIST3D": 2}
@@ -342,7 +343,7 @@ def ifc(path: str) -> list[str]:
     import ifcopenshell, ifcopenshell.geom
   except ImportError:
     out.append("no ifcopenshell: extents and clashes not measured")
-    # E5.1: the orphan-shape check as text, since site-model containers have no ifcopenshell
+    # E5.1: the orphan-shape check as text, since some task containers have no ifcopenshell
     body = STEP_STRING.sub("''", text)
     shapes = set(re.findall(r"^[ \t]*#(\d+)\s*=\s*IFCPRODUCTDEFINITIONSHAPE\s*\(", body, re.M | re.I))
     # an IfcProduct's Representation is its 7th attribute (4 of IfcRoot, ObjectType, ObjectPlacement, Representation)
@@ -620,24 +621,31 @@ def main() -> None:
   if start is not None:
     for line in strays(STRAY_ROOTS, top, start):
       print(line)
-  for line in missing(required, top):
+  for line in missing(required, top, start):
     print(line)
   print(checklist())
   kinds = {}  # one count per kind, however many sheets or files it came from
   for k, n in DEFECTS:
     kinds[k] = kinds.get(k, 0) + n
-  print(f"file_sanity_flags: {sum(kinds.values())}" + (" (" + "; ".join(f"{k}: {n}" for k, n in kinds.items()) + ")" if kinds else ""))
+  todo = kinds.get("unticked checklist items", 0) + kinds.get("missing checklist", 0)
   hard = {k: n for k, n in kinds.items() if k in HARD}
+  # E5.5.1: telemetry only, the harness strips it from the report; the totals below still count the checklist
+  print(f"defect_split: file_defects={sum(kinds.values()) - todo} checklist_unticked={todo} hard={sum(hard.values())}")
+  print(f"file_sanity_flags: {sum(kinds.values())}" + (" (" + "; ".join(f"{k}: {n}" for k, n in kinds.items()) + ")" if kinds else ""))
   print(f"hard_flags: {sum(hard.values())}" + (" (" + "; ".join(f"{k}: {n}" for k, n in hard.items()) + ")" if hard else ""))
 
 
-def missing(required: list[str], top: str) -> list[str]:
-  """E5: required deliverables (paths the task names) that are absent or empty."""
+def missing(required: list[str], top: str, start: float | None = None) -> list[str]:
+  """E5: required deliverables (paths the task names) that are absent or empty.
+
+  E5.5.1: with `start`, a file not modified since the run started (an untouched starter file) counts as missing.
+  """
   out = []
   for r in required:
     p = r if os.path.isabs(r) else os.path.join(top, r)
-    if not os.path.isfile(p) or os.path.getsize(p) == 0:
-      out.append(f"REQUIRED DELIVERABLE MISSING: {p} (the task names this path; the graders score nothing without"
+    if not os.path.isfile(p) or os.path.getsize(p) == 0 or (start is not None and os.path.getmtime(p) <= start):
+      stale = os.path.isfile(p) and os.path.getsize(p) > 0  # E5.5.1: exists, but untouched since the start
+      out.append(f"REQUIRED DELIVERABLE MISSING: {p}{' (only the unchanged starter file is there)' if stale else ''} (the task names this path; the graders score nothing without"
                  " it). Save it now, even as a first complete version, and improve it afterwards.")
   if out:
     DEFECTS.append(("required deliverables missing", len(out)))

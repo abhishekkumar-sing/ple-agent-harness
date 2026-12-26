@@ -143,7 +143,7 @@ class AuditTest(unittest.TestCase):
     self.assertIn("The designer's checklist and saved deliverables:", phase_b)
     self.assertTrue(any(c.startswith("mkdir -p /tmp/audit; touch /tmp/audit/.start;")
                         and "echo '### /tmp/checklist.md'" in c for c in agent.session.commands))
-    self.assertTrue(any(c.startswith("head -c 8000 /tmp/audit/expected.md") for c in agent.session.commands))
+    self.assertTrue(any("head -c 8000 /tmp/audit/expected.md" in c for c in agent.session.commands))
     digest_cmd = next(c for c in agent.session.commands if "DIGEST" in c)
     self.assertTrue(digest_cmd.startswith("python3 - /app/files 1700000000"))
     self.assertTrue(any(l.startswith("audit n=1 text:\n") and "witness:" in l for l in agent.session.logs))

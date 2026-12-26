@@ -18,7 +18,7 @@ PROBE = os.path.join(os.path.dirname(__file__), "..", "task_scripts", "probe.py"
 
 class VerifySession(FakeSession):
 
-  def __init__(self, probe_output="sheet 'Cost': 3 formulas, 3 with no cached value",
+  def __init__(self, probe_output="sheet 'Cost': 3 formulas, 3 with no cached value\nfile_sanity_flags: 0\nhard_flags: 0",
                checklist="", bash_output="", expected="1. saved item"):
     super().__init__()
     self.commands, self.probe_output = [], probe_output
@@ -34,7 +34,7 @@ class VerifySession(FakeSession):
       return {"exit_code": 0, "output": "probe_time=1700000100\n" + self.probe_output}
     if command.startswith("cmp -s"):
       return {"exit_code": 0, "output": self.checklist}
-    if command.startswith("head -c 8000 /tmp/audit/expected.md"):
+    if "head -c 8000 /tmp/audit/expected.md" in command:
       return {"exit_code": 0, "output": self.bash_output or self.expected}
     if command.startswith("test -e"):
       return {"exit_code": 0, "output": ""}

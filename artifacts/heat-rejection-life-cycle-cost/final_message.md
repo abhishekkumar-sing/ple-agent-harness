@@ -1,12 +1,19 @@
-**Final summary — objective search complete, submission unchanged (it was already the optimum found).**
+All checks pass on the final saved package. Closing verification: `PROBLEMS: 0` from both independent readers (ezdxf/openpyxl/csv) run against the files extracted **from the zip itself**, and the harness probe reports `file_sanity_flags: 0, hard_flags: 0`.
 
-**Deliverable:** `/filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip` (105,514 B, 8 files; mirrored at `/filesystem/output/submission.zip`; identical to `/tmp/best_passing`). My verifier on the unzipped archive: **PASS 674 / FAIL 0**; harness file-sanity: 0 flags.
+## Delivered
 
-**Contents:** per plant `CT_SCHEDULE_P.dxf` (M-CTWR-SCHD text rows, one closed M-CTWR-PLAN polyline per cell in M-401 Rev C feet coordinates, G-TBLK rev C) and `CT_CALC_P.xlsx` (DesignPoint achieved values; OffDesign 180 station bins × 17 numeric columns, hours 8,760; WaterBalance; Energy; LifeCycleCost), plus `constraint_register.csv` (64 rows, 0 superseded/cancelled-doc authorities) and `design_basis.md` (3 governing-constraint lines, 3 conflict lines, full method, conflicts, exceptions).
+**`/filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip`** (129,382 B, md5 `742a6f0ed177b8be7cd126635938f97d`; md5-identical mirror at `/filesystem/output/submission.zip`) — 8 entries: `CT_SCHEDULE_{CUP,ANNEX,LAB}.dxf`, `CT_CALC_{CUP,ANNEX,LAB}.xlsx`, `constraint_register.csv` (74 rows × 6 exact columns, 0 empty, 0 rows citing a superseded/cancelled/non‑adopted authority), `design_basis.md`.
 
-**Selected designs (all 450-ton CTX-0900-S cells, DE-2 0.002 % drift, SS-304, VFD, LOSS-FACTOR declared, basin heaters NO per 41 °F 99.6 % DB):**
-- **CUP** 4×cells, 2,700 gpm, floor 78 °F / offset 9 °F, COC 4.79 — zero violations; governing *electrical capacity* margin 0.0000 (peak 528.0 = MCC 528.0 kW); NS −217,031 $
-- **ANNEX** 4×cells, 2,700 gpm, floor 78 / offset 11, COC 4.69 — governing *water allocation* −0.0060 (makeup 12,680 vs 12,600 kgal, a shortfall inherited from the amended allocation; no design meets it); NS −160,840 $
-- **LAB** 3×cells, 2,025 gpm, floor 65 / offset 11, COC 3.86 — governing *electrical capacity* −0.0268 (no LAB flow window between the 675 gpm cell minimum and the redundancy ceiling meets 641.1 kW); NS **+250,326 $**
+| plant | design | setpoint | COC | design CWS / range / approach | annual makeup vs allocation | peak demand vs MCC spare | LCC | **NS** |
+|---|---|---|---|---|---|---|---|---|
+| CUP | 4 × CTX‑0600‑S, 1,804 gpm (451/cell) | 72 °F floor / 10 °F offset | 3.68 (≤3.70) | 90.0 / 12.8 / 10.0 °F | 8,770 ≤ 10,300 kgal | 503.8 ≤ 528.00 kW | $5,825,754 | **+$195,630** |
+| ANNEX | 4 × CTX‑0900‑S, 2,760 gpm (690/cell) | 76 °F / 8 °F | 4.20 (≤4.25) | 88.0 / 9.0 / 8.0 °F | 13,033 vs 12,600 kgal (**−3.44 %**) | 576.9 ≤ 590.00 kW | $8,308,646 | **−$219,565** |
+| LAB | 3 × CTX‑0900‑S, 2,028 gpm (676/cell) | 60 °F / 9 °F | 3.62 (≤3.66) | 89.0 / 14.7 / 9.0 °F | 14,864 ≤ 17,400 kgal | 626.3 ≤ 641.14 kW | $7,881,511 | **+$334,865** |
 
-**Bounded optimization this turn:** CWSMIN 68–88 °F scanned per plant (plus earlier offset 9–16 and full model/count/material/eliminator/flow scans) — net savings is monotone worse away from the shipped setpoints; higher floors add chiller-COP loss exceeding cube-law fan savings and even breach the MCC (CUP fl88, 531.3 kW) or the 95 °F machine limit (off ≥12). CUP/ANNEX q=2,700 and n=4 are pinned at the DC-02 6.6 minimum-cell-flow corner; COCs sit at the WT-01/PSI allowable at each design CWR. Total package NS improved +85 k$ earlier via the offset re-optimization and a fixed cold-start staging defect in the simulation basis; every element kept is constraint-feasible or a documented, justified exception.
+`GOVERNING CONSTRAINT` lines: CUP tower capability (0.0099); ANNEX water allocation (−0.0344); LAB tower capability (0.0110) — each independently confirmed as the smallest of the six DC‑02 Table 3 margins (design basis Appendix F).
+
+## Key engineering positions recorded in the design basis
+- **Weather basis conflict resolved**: sizing wet bulb 80.0 °F (0.4 %/20‑yr, DC‑02 5.2 + UFC 3‑410‑01), redundancy wet bulb 81.0 °F, 99.6 % dry bulb 41.0 °F → freeze determination says basin heaters **not** required (`BASINHEATER NO`); Phoenix INTL LCD POR 2022‑24, Tucson station and cancelled UFC 3‑400‑02 excluded.
+- **Evaporation formulation declared `LOSS‑FACTOR`** on both the DXF (`EVAPMETHOD`) and the workbook (`EvaporationMethod`), used consistently; water still *priced* on saturated‑exit per EC‑01 ¶6.
+- **ANNEX allocation breach is structural, not a selection error**: a 1,056‑design sweep (Appendix E) shows every ANNEX design that meets the 12,600 kgal/yr allocation needs CWS ≥ 90.5 °F, which pushes peak coincident demand past the 590 kW MCC‑R2 spare; the minimum‑breach, strictly MCC‑compliant design was adopted and the breach reported rather than concealed.
+- All siting, structural (117.0/116.7 psf vs 120–126 psf), clearance (6 ft inlet envelopes inside the Rev C zones, ≥25 ft to every OAI), sound (94/97 dBA ≤ 102), motor (10 CFR 431 Premium + VFD), drift (DE‑2 0.002 %) and material (SS‑304) limits are met, with WFR strictly inside 0.75–1.25 in the design point, every one of the 180 scenario bins and the n‑1 redundancy case.

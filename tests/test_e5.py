@@ -305,12 +305,14 @@ class Phase2Test(unittest.TestCase):
     self.assertTrue(any(l.startswith("phase2 sent") for l in session.logs))
 
   def test_a_regression_after_phase2_restores_the_passing_copy(self):
-    session = E5Session([CLEAN, HARD], instruction=self.TASK)  # the exit check's probe, then Phase 2's re-check
+    # the exit check's probe, Phase 2's re-check, then (E5.5.1) the restored copy's own probe
+    session = E5Session([CLEAN, HARD, CLEAN], instruction=self.TASK)
     agent = run(session, [reply("done"), reply(tool="bash"), reply("Answer 1."), reply(tool="bash"),
                           reply("Answer 2."), reply("Answer 3.")])
     self.assertIn(serve.PHASE2_REGRESSED, users(agent))
     self.assertTrue(any(c.startswith("cd " + serve.BEST) for c in session.commands))
     self.assertTrue(any(l.startswith("phase2 regressed: restored=3") for l in session.logs))
+    self.assertIn("phase2 restored copy: defects=0 hard=0", session.logs)
 
   def test_no_phase2_without_an_objective(self):
     agent = run(E5Session([CLEAN]), [reply("done"), reply(tool="bash"), reply("Final summary.")])
@@ -612,7 +614,7 @@ class NudgeSession(VerifySession):
     self.found = found
 
   async def exec(self, command, timeout_sec=120):
-    if " for p in " in command:
+    if "-maxdepth 0 -type f -size +0" in command:
       self.commands.append(command)
       return {"exit_code": 0, "output": self.found}
     return await super().exec(command, timeout_sec)

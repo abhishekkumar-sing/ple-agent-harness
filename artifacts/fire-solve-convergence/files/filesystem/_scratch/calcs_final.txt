@@ -1,0 +1,47 @@
+f_exp=0.866025 Hz -> 0.87 Hz ; T_exp=1.154701 s -> 1.15 s
+pct period vs unrounded = 0.4071 % ; freq run=1/1.15=0.869565 -> 0.4087 %
+vs printed 1.15 s / 0.87 Hz: 0.00 % / 0.00 %
+
+Ux plateau samples n=15 iters 450-800 band 3.24e-04..7.83e-04 mean 5.76e-04 halfwidth 2.29e-04
+  ratio to loosened 1e-4: 3.24x .. 7.83x ; to original 1e-5: 32x .. 78x
+probe0 post-450: T p-p 101.7 K  (1157.4-1259.1 K); Uz p-p 1.75 m/s (4.49-6.24 m/s); n=9
+probe0 post-400: T p-p 101.7 K; Uz p-p 1.75 m/s
+
+Ux 400-800 n=17
+autocorr lags(samples): 1=+0.48 2=-0.41 3=-0.76 4=-0.35 5=+0.28 6=+0.49 7=+0.18 8=-0.25 9=-0.40 10=-0.15 11=+0.18
+first autocorr max lag = 6 samples = 150 iterations
+Ux local maxima at iters [500.0, 650.0, 775.0]; minima at [400.0, 575.0, 725.0, 800.0]
+max-to-max spacings [150, 125] ; min-to-min [175, 150, 75]
+=> measured cycle ~150 outer iterations; operator claim 1150 => ratio 7.67x
+150 iter x 0.001 s/iter = 0.15 s ; x case deltaT 0.01 s = 1.50 s ; vs 1.15 s: 29.9 %
+stride 25 iter on a 150-iter cycle = 6.00 samples/cycle (Nyquist-inadequate)
+plateau onset: Ux turns up at iter 400-425 (3.42e-04 min at 400 -> 7.83e-04 at 500); min in record 3.24e-04
+writeInterval 0.0462 s -> 24.99 samples/period (unrounded T), 24.89 (reported T)
+writeInterval 0.0461 s -> 25.05 samples/period (unrounded T), 24.95 (reported T)
+writeInterval 0.0460 s -> 25.10 samples/period (unrounded T), 25.00 (reported T)
+bound T/25 = 0.046188 s
+20 periods = 23.094020 s ; 23.09 s -> 19.9965 periods ; 23.10 s -> 20.0052 periods
+endTime 31.10 s = 8.00 s startup + 23.10 s ; total periods spanned 26.93
+write steps = 676 total ; in window = 502
+
+rate of record = 345 min / 40.00 s = 8.6250 min per simulated s = 0.1437 h/s = 6.96 sim s per wall-clock h
+authorized: 31.1 s -> 268.24 min = 4 h 28 m ; x6 = 1609.43 min = 26 h 49 m ; total sim 186.60 s
+floor window only: 23.1 s -> 199.24 min = 3 h 19 m ; x6 = 1195.43 min = 19 h 55 m ; total sim 138.60 s
+8 cases at 31.10 s = 35 h 46 m
+with queue wait doubling: 8 h 56 m per case
+attempt3 401 min / 268.24 min = 1.49x ; /199.24 = 2.01x ; share of matrix 24.92 %
+401 min at authorized rate = 46.49 s simulated = 40.26 periods
+64 cores x 6.6833 h = 427.7 core-hours ; node-hours = 26.73
+authorized case at 64 cores = 4.47 h -> 286.1 core-hours
+steps for authorized case = 14136 ; wall clock per step = 1.14 s
+dt halved: case 8.94 h = 8 h 56 m ; matrix 53 h 39 m
+maxDeltaT/dt_mean = 4.55 ; steps/s = 455 ; Co_mean/dt_mean = 213.6 m/s per s
+delivered fixed dt 0.01 -> Co mean 2.14 max 4.09 = 4.55x over cap 0.9
+delivered write spacing 100 x 0.01 s = 1.00 s = 0.87 samples/period
+delivered endTime 2000 s -> 287.50 h = 11 d 24 h 30 m
+
+cells prod vs study fine: +0.168 % ; atmosphere 88.18 % of study
+Fr: 5 m/s 0.92 ; 8 1.47 ; 12 2.21 ; sqrt(gD)=5.4249 m/s
+matrix total simulated time 6 x 31.10 = 186.60 s ; 6 x 23.10 = 138.60 s
+attempt3 ExecutionTime 24060.4 s = 6.6834 h = 6 h 41 m
+startup+window: 8.00+23.10 = 31.10 s ; 31.10/1.15 = 27.04 reported periods

@@ -216,7 +216,7 @@ VERIFY_NOTES = " Include the path and state of your checklist."
 # once at CHECKLIST_TURN if the file is still the seed.
 PROBE_EVERY = 15
 # E5.4: a reply whose output limit ran out in hidden reasoning (no text, no tool call) gets this nudge, up to
-# LENGTH_EMPTY_MAX in a row, then the run wraps up; such replies ended the run after 3 (GLM-5.3 site model, Dec 12)
+# LENGTH_EMPTY_MAX in a row, then the run wraps up; such replies ended a run after 3 (Dec 12)
 LENGTH_EMPTY_MAX = 6
 LENGTH_EMPTY = (
     "Your previous reply used the whole {limit}-token output limit on reasoning and called no tool."
@@ -390,11 +390,13 @@ def image_problem(data: bytes, kind: str) -> str:
     return "" if ok else "it is not a complete WebP (RIFF header or size wrong)"
   return ""
 IMAGE_MAX_BYTES = 2_000_000
-# E5.5: Dec 14 device-takeoff died on a 400 request_too_large with 6800x4400 sheets attached; larger images are
+# E5.5: a run died on a 400 request_too_large with 6800x4400 drawing sheets attached; larger images are
 # downscaled in the task container (its python3 with PIL) to this long edge, the file on disk stays full size
 IMAGE_MAX_EDGE = 3000
 # E5.5: raw image bytes inline in one request (Vertex refuses inline data over 20 MB, base64 adds a third)
 IMAGE_BUDGET = 10_000_000
+# E5.5.1: the whole serialized request (text, tools, base64 images), kept under Vertex's 20 MB request limit
+REQUEST_MAX_BYTES = 18_500_000
 IMAGE_TOO_LARGE = re.compile(
     r"request_too_large|exceeds the maximum allowed size|payload too large|request entity too large", re.I)
 # E5.5: read_file returned raw PDF syntax as text 124 times in 21 Dec 14 tasks (it only refused NUL bytes)
@@ -441,8 +443,8 @@ HARD_CHECKS = 3
 # the second and later only while their count falls; then the audit runs with them open (E5.2 Gemma answers were
 # accepted unaudited with 57 and 5 open defects and 340+ minutes left)
 SOFT_CHECKS = 3
-# E5.3: at these minutes left, a run where none of the required deliverables exists gets one nudge each (Qwen
-# ended cooling-water, heat-rejection and foundation-strategy after 6 h with no submission.zip)
+# E5.3: at these minutes left, a run where none of the required deliverables exists gets one nudge each (three
+# Qwen runs ended after 6 h with no required archive saved)
 MISSING_NUDGE_MIN = (180, 60)
 MISSING_NUDGE = (
     "\nNone of the required deliverables exists yet ({paths}) and {mins} minutes are left. The graders score a"
@@ -978,6 +980,11 @@ def image_count(messages: list[dict[str, Any]]) -> int:
              for m in messages if isinstance(m.get("content"), list) for p in m["content"])
 
 
+def request_bytes(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> int:
+  """E5.5.1: the size of a request's serialized JSON body: messages (base64 images included) and tools."""
+  return len(json.dumps({"messages": messages, "tools": tools}))
+
+
 def image_bytes(messages: list[dict[str, Any]]) -> int:
   """E5.5: the raw bytes of the image data `messages` carry inline (base64 is 4/3 of it)."""
   return sum(len(p["image_url"]["url"].partition(",")[2]) * 3 // 4
@@ -1414,6 +1421,7 @@ class Agent:
     # E5: required deliverable paths from the task text, the last full probe's hard flags, extra checks sent
     self.required: list[str] = []
     self.hard, self.hard_checks, self.missing_warned = 0, 0, -MISSING_WARN_TURNS
+    self.probe_failed = False  # E5.5.1: the last probe crashed or timed out, so the counts are not current
     self.total_left: float | None = None
     # E5.3: soft-defect checks sent and the defect count at the last one; MISSING_NUDGE_MIN marks passed
     self.soft_checks, self.soft_last, self.nudged = 0, 0, set()
@@ -1512,7 +1520,7 @@ class Agent:
           report = await self.probe(self.start_epoch)
         elif visible(reply.text) and self.defect_recheck_due():
           report = await self.probe(self.start_epoch)
-          due = recheck = self.defects > 0
+          due = recheck = self.defects > 0 or self.probe_failed  # E5.5.1: an unmeasured state is not clean
         elif visible(reply.text) and self.hard_recheck_due():
           report = await self.probe(self.start_epoch)
           due = recheck = self.hard > 0
@@ -1609,7 +1617,7 @@ class Agent:
           for c, a in zip(reply.calls.values(), arguments))
       if VERIFY and not self.wrapped_up and (first_save or self.turns % PROBE_EVERY == 0):
         # E5.2: while hard flags stand, the periodic probe measures every file, so a repair clears them
-        report = await (self.probe(self.start_epoch) if self.hard
+        report = await (self.probe(self.start_epoch) if self.hard or self.probe_failed
                         else self.probe(self.last_probe_epoch or self.start_epoch, changed_only=True))
         self.saved_deliverable |= bool(report)
         if report and self.hard:
@@ -1677,18 +1685,27 @@ class Agent:
     try:
       result = await self.session.exec(command, timeout_sec=limit)
     except taskbridge.TaskError as exc:
+      self.probe_failed = True  # E5.5.1: unmeasured is not clean
       await self.session.log(f"probe failed: {str(exc)[:200]}")
       return ""
     output = (result.get("output") or "").strip()
+    split = re.search(r"^defect_split: (.*)\n?", output, re.M)  # E5.5.1: telemetry, not shown to the model
+    if split:
+      output = (output[:split.start()] + output[split.end():]).strip()
     stamp = re.match(r"probe_time=(\d+)\n?", output)
     if stamp:
       self.last_probe_epoch = int(stamp.group(1))
       output = output[stamp.end():]
     found = re.search(r"^file_sanity_flags: (\d+)", output, re.M)
-    self.defects = int(found.group(1)) if found else 0
     hard = re.search(r"^hard_flags: (\d+)", output, re.M)
-    if not changed_only:  # a changed-files probe does not re-measure the rest
-      self.hard = int(hard.group(1)) if hard else 0
+    # E5.5.1: a crashed or cut-off probe keeps the last measured counts and marks the state unverified
+    if found:
+      self.defects = int(found.group(1))
+      if not changed_only:  # a changed-files probe does not re-measure the rest
+        self.hard = int(hard.group(1)) if hard else 0
+        self.probe_failed = False
+    else:
+      self.probe_failed = True
     if re.search(r"\.(ifc|dxf) \(\d+ bytes\)", output, re.I):
       self.model_turn = self.turns
     if not found:  # E4.2: a crash (e.g. a segfault in a file reader) or a timeout is not a clean probe
@@ -1701,7 +1718,12 @@ class Agent:
     if changed_only and hard and (warn or not quiet):  # E5.2: a changed file's hard flag blocks too
       self.hard = max(self.hard, int(hard.group(1)))  # E5.3: before the log line, so the log shows it
     await self.session.log(f"probe chars={len(output)} defects={self.defects} hard={self.hard}")
+    if split:
+      await self.session.log(f"probe split {split.group(1)}")
+    elif not found:
+      await self.session.log("probe split unknown (probe failed)")
     print(f"harness: probe chars={len(output)} defects={self.defects} hard={self.hard}"
+          + (f" ({split.group(1)})" if split else "" if found else " (probe failed)")
           + "".join(f"\nharness:   {l}" for l in output.splitlines() if "outside the workdir" in l or l.startswith("file_sanity_flags:")),
           file=sys.stderr, flush=True)
     if found and not changed_only and not self.defects and not self.hard:
@@ -1747,7 +1769,9 @@ class Agent:
     paths = " ".join(shlex.quote(p) for p in self.required)
     try:
       found = (await self.session.exec(
-          f"cd {shlex.quote(self.session.workdir)} && for p in {paths}; do [ -s \"$p\" ] && echo found; done; true",
+          # E5.5.1: written since the start, so an untouched starter file does not count
+          f"cd {shlex.quote(self.session.workdir)} && find {paths} -maxdepth 0 -type f -size +0"
+          f" -newermt @{self.start_epoch or 0} -printf 'found\\n' 2>/dev/null; true",
           timeout_sec=30)).get("output") or ""
     except taskbridge.TaskError:
       return ""
@@ -1815,15 +1839,17 @@ class Agent:
     if self.phase2_verify:
       self.phase2_verify = False
       await self.probe(self.start_epoch)
-      if self.hard or self.defects:
+      if self.hard or self.defects or self.probe_failed:
         n = await self.restore()
         await self.session.log(f"phase2 regressed: restored={n} defects={self.defects} hard={self.hard}")
-        self.hard = self.defects = 0  # E5.3: the restored copy passed with no flags when it was saved
+        if n:  # E5.5.1: measure the restored copy rather than assume it is clean; nothing restored keeps the flags
+          await self.probe(self.start_epoch)
+          await self.session.log(f"phase2 restored copy: defects={self.defects} hard={self.hard}")
         self.messages.append({"role": "user", "content": PHASE2_REGRESSED})
         return True
       return False
     left = self.session.time_left()
-    if (self.phase2_done or not self.best_saved or self.hard or self.defects
+    if (self.phase2_done or not self.best_saved or self.hard or self.defects or self.probe_failed
         or not OBJECTIVE.search(self.session.instruction)
         or (left is not None and left < PHASE2_MIN_LEFT)):
       return False
@@ -1834,7 +1860,7 @@ class Agent:
 
   async def converged(self) -> bool:
     """E5: every gate passed and the deliverables' hashes unchanged for CONVERGE_TURNS turns."""
-    gates = (self.best_saved and not self.hard and not self.defects
+    gates = (self.best_saved and not self.hard and not self.defects and not self.probe_failed
              and (self.audits >= AUDITS) and self.last_verdict != "defects"
              and (self.phase2_done or not OBJECTIVE.search(self.session.instruction)))
     if not gates:
@@ -1952,7 +1978,7 @@ class Agent:
           messages.append({"role": "user", "content": auditor.VERDICT_NOW})
         try:  # the main loop's request path: same settings, retries and 400 remedies
           reply = await self.complete(tool_choice="none" if last else "auto", messages=messages)
-        except (openai.APIError, StreamCut, OutOfTime, asyncio.TimeoutError) as exc:
+        except (openai.APIError, StreamBadRequest, StreamCut, OutOfTime, asyncio.TimeoutError) as exc:
           await self.session.log(f"audit failed: {str(exc)[:200]}")
           break
         if reply.calls and not last:
@@ -2020,12 +2046,13 @@ class Agent:
     return ("defects" if kept else "pass" if entries else "none"), "\n".join(kept), len(entries) - len(kept)
 
   async def audit_saved_report(self) -> str:
-    """E5.5: the text of /tmp/audit/*report*.md files this audit wrote (Dec 14 foundation-strategy: the auditor
-    saved its ITEM lines to /tmp/audit/final_report.md and its reply held no verdict), or ""."""
+    """E5.5: the text of /tmp/audit/*report*.md files this audit wrote (an auditor saved its ITEM
+    lines to /tmp/audit/final_report.md and its reply held no verdict), or ""; in name order."""
     try:
       return ((await self.session.exec(
-          "find /tmp/audit -maxdepth 1 -type f -iname '*report*.md' -newer /tmp/audit/.start"
-          " -exec cat {} + 2>/dev/null | head -c 16000", timeout_sec=30)).get("output") or "").strip()
+          "find /tmp/audit -maxdepth 1 -type f -iname '*report*.md' -newer /tmp/audit/.start -print0"
+          " 2>/dev/null | sort -z | xargs -0 -r cat 2>/dev/null | head -c 16000", timeout_sec=30)).get("output")
+              or "").strip()
     except taskbridge.TaskError:
       return ""
 
@@ -2034,7 +2061,7 @@ class Agent:
     messages.append({"role": "user", "content": auditor.LIST_NOW})
     try:
       reply = await self.complete(tool_choice="none", messages=messages)
-    except (openai.APIError, StreamCut, OutOfTime, asyncio.TimeoutError) as exc:
+    except (openai.APIError, StreamBadRequest, StreamCut, OutOfTime, asyncio.TimeoutError) as exc:
       await self.session.log(f"audit expected rescue failed: {str(exc)[:200]}")
       messages.pop()
       return ""
@@ -2046,15 +2073,22 @@ class Agent:
     text = text[:8000]
     try:
       await self.session.write_file("/tmp/audit/expected.md", text + "\n")
-    except taskbridge.TaskError as exc:
-      await self.session.log(f"audit expected rescue: save failed: {str(exc)[:200]}")
+    except taskbridge.TaskError as exc:  # E5.5.1: phase B still gets the list, from memory
+      await self.session.log(f"audit expected rescue: save failed, list kept in memory only chars={len(text)}:"
+                             f" {str(exc)[:200]}")
+      return text
     await self.session.log(f"audit expected rescue saved chars={len(text)}")
     return text
 
   async def audit_expected(self) -> str:
-    """The auditor's saved /tmp/audit/expected.md (its first 8,000 characters), or ""."""
+    """The auditor's /tmp/audit/expected.md saved during this audit (its first 8,000 characters), or "".
+
+    E5.5.1: a list older than this audit's /tmp/audit/.start is an earlier audit's and does not count.
+    """
     try:
-      return ((await self.session.exec("head -c 8000 /tmp/audit/expected.md 2>/dev/null", timeout_sec=30))
+      return ((await self.session.exec(
+          "[ /tmp/audit/expected.md -nt /tmp/audit/.start ] && head -c 8000 /tmp/audit/expected.md 2>/dev/null",
+          timeout_sec=30))
               .get("output") or "").strip()
     except taskbridge.TaskError:
       return ""
@@ -2281,9 +2315,11 @@ class Agent:
     """
     reserve = self.finish_margin if reserve is None else reserve
     waits = iter(RETRY_WAITS)
-    sent = self.messages if messages is None else messages
     while True:
-      if image_count(sent):  # E5.5: no request size was logged when device-takeoff got request_too_large
+      # E5.5.1: read each try, since a forced compaction replaces self.messages; the auditor's list is edited in place
+      sent = self.messages if messages is None else messages
+      await self.fit_request(sent, main=messages is None)
+      if image_count(sent):  # E5.5: log request sizes that carry images
         await self.session.log(f"request bytes={len(json.dumps(sent))} images={image_count(sent)}"
                                f" image_bytes={image_bytes(sent)}")
       try:
@@ -2293,13 +2329,18 @@ class Agent:
         await (self.record(reply) if messages is None else self.report(reply))
         return reply
       except openai.APIStatusError as exc:
-        if exc.status_code == 400 and (await self.drop_bad_images(str(exc), sent) or await self.remedy(str(exc))):
+        if exc.status_code == 413 and (  # E5.5.1: Payload Too Large takes the too-large image path, then compaction
+            await self.drop_bad_images(str(exc), sent, too_large=True)
+            or (messages is None and await self.compact(force=True))):
+          continue
+        if exc.status_code == 400 and (await self.drop_bad_images(str(exc), sent)
+                                       or await self.remedy(str(exc), main=messages is None)):
           continue
         if not (exc.status_code in (408, 409, 429) or exc.status_code >= 500):
           raise
         failure = exc
       except StreamBadRequest as exc:
-        if await self.drop_bad_images(str(exc), sent) or await self.remedy(str(exc)):
+        if await self.drop_bad_images(str(exc), sent) or await self.remedy(str(exc), main=messages is None):
           continue
         raise
       # a connection error, a timeout, or a stream that errored or ended early
@@ -2320,12 +2361,31 @@ class Agent:
       )
       await asyncio.sleep(wait)
 
-  async def drop_bad_images(self, error: str, messages: list[dict[str, Any]]) -> bool:
+  async def fit_request(self, messages: list[dict[str, Any]], main: bool = True) -> None:
+    """E5.5.1: before a call, evicts inline images (all but the newest message's, then those too) while the whole
+    serialized request (messages, tools, base64 images) is over REQUEST_MAX_BYTES; then, for the main
+    conversation, clips unread tool results. A request still over is sent, and a 400 or 413 takes the usual path."""
+    tools = [] if self.no_tools else self.tools
+    size = request_bytes(messages, tools)
+    if size <= REQUEST_MAX_BYTES:
+      return
+    for keep in (1, 0):
+      if image_count(messages) > keep:
+        drop_old_images(messages, keep=keep)
+        await self.session.log(f"request bytes={size} over {REQUEST_MAX_BYTES}: images evicted keep={keep}")
+        size = request_bytes(messages, tools)
+        if size <= REQUEST_MAX_BYTES:
+          return
+    if main and self.cut_unread():
+      size = request_bytes(messages, tools)
+      await self.session.log(f"request over {REQUEST_MAX_BYTES}: unread tool results clipped, bytes={size}")
+
+  async def drop_bad_images(self, error: str, messages: list[dict[str, Any]], too_large: bool = False) -> bool:
     """E5.4c: after a 400 that refuses an image, removes the image data from `messages`, says which files, retries.
 
     At most IMAGE_RETRIES times a run, so a server that keeps refusing cannot loop forever.
     """
-    too_large = bool(IMAGE_TOO_LARGE.search(error))  # E5.5
+    too_large = too_large or bool(IMAGE_TOO_LARGE.search(error))  # E5.5
     if not (too_large or IMAGE_REFUSED.search(error)) or self.image_retries >= IMAGE_RETRIES:
       return False
     shown = [m for m in messages if isinstance(m.get("content"), list)
@@ -2349,11 +2409,12 @@ class Agent:
         " they are. " + IMAGE_RESAVE.replace("Save it", "Save each one"))})
     return True
 
-  async def remedy(self, error: str) -> bool:
+  async def remedy(self, error: str, main: bool = True) -> bool:
     """Adjusts request parameters for the next call after a bad request.
 
     Args:
       error: The error message returned by a 400 response or stream failure.
+      main: False for another conversation (the auditor's): compaction and cut_unread work on the main one only.
 
     Returns:
       True if the request parameters were adjusted and the call can be retried.
@@ -2373,6 +2434,8 @@ class Agent:
           and self.output_limit() < sent
       ):
         return True
+      if not main:  # E5.5.1: compacting the main conversation does not shrink the auditor's
+        return not measured and self.output_limit() < sent
       return bool(
           await self.compact(force=True)
           or (not measured and self.output_limit() < sent)
@@ -3071,7 +3134,7 @@ class Agent:
               "none",
               self.finish_margin,
           )
-        except (openai.APIError, StreamCut, asyncio.TimeoutError) as exc:
+        except (openai.APIError, StreamBadRequest, StreamCut, asyncio.TimeoutError) as exc:
           await self.notes_failed(f"notes failed ({str(exc)[:200] or 'out of time'})")
           return bool(cuts)
         await self.report(notes)

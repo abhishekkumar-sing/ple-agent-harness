@@ -1,11 +1,21 @@
-All verified — the census listing in the saved basis.md is generated from the same rows2 data (J1 - 39, D1 - 30, F2 - 22, R7 - 26 all match the locked counts; my earlier grep had hit the stale loose copy, now refreshed). The work is complete.
+Final state verified. Summary of the work:
 
-## Final summary
+## Deliverable
+`/filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip` (22,210 B, md5 `ee801e88fd32565b0cab4043bd74730f`) — byte-identical mirror at `/filesystem/output/submission.zip`; loose copies of all five members also left in the project `output/` folder.
 
-**Deliverable:** `/filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip` (mirrored at `/filesystem/output/submission.zip`; backup `/tmp/work/submission_final.zip`), containing five members at zip root:
+| member | measured content |
+|---|---|
+| `takeoff.csv` | 17 E-001/E-002 marks: J1 38, R1 53, R2 8, R3 8, R4 6, R5 20, R6 1, R7 6, R8 0, D1 27, F1 12, F2 4, F3 3, F4 6, F5 0, F6 0, P1 7 → **199 devices (165 drawn + 34 required by keyed notes)** |
+| `locations.csv` | 132 rows, one per sheet × mark × grid bay × condition, Σcount = 199 |
+| `bom.csv` | 94 rows = 67 ATTRIBUTION (mark+condition, qty = pair count × assembly multiplicity) + 27 PURCHASE (`(PURCHASE)`/`(STOCK)`, one per catalogue item). **Basket = Σ attribution = $13,434.63**; Σ purchase = $15,777.71 |
+| `register.csv` | 23 rows, header exactly `family, document, clause, value, how_satisfied`, one per manual §5 clause E-01…E-22 (incl. E-04b) |
+| `basis.md` | 434 lines / 35,430 B, sections 1–10 |
 
-- **takeoff.csv** — 17 type marks; total **242 devices** (16 marks counted, F6 legend-only carried at 0). Counted per symbol instances on E-201…E-204, E-211, E-231…E-233 (186 drawn; enlarged sheets govern their areas) + 56 from keyed notes 3, 6, 7, 12, 14–20 on E-001 (Note 14 = census of 24 rack rows on E-101). E-204 governed by ADD-02 (2026-08-14) over sheet rev 0; all other sheets latest issues; non-legend symbols (rack-row glyphs etc.) carry no quantity and are listed as unresolved with sheet + bay.
-- **locations.csv** — 62 rows (sheet × type × grid bay × condition). Condition split: DRY-STUD 98, CEILING 39, ACCESS-FLOOR 35, RATED-2HR 24, IG 22, DAMP 13, DRY-MASONRY 8, EMERGENCY 3 — per the four-convention precedence (E-002 conditions first, duct smoke under CEILING, DAMP hatch on A-102, nearest wall centreline, keyed-note wall, DRY-STUD default).
-- **bom.csv** — 71 rows: 53 attribution rows (quantity = pair count × assembly multiplicity, every line divisibility-checked) + 18 PURCHASE/(STOCK) rows (buy = required ×1.05 rounded up to whole cartons — OPR §4/E-18/E-19; unit price from the band earned by each item's own required quantity — E-20). **Basket total = $15,172.67** (sum of attribution extended prices, manual §3.2 rule 5); purchase-list extended total $18,180.88 stated separately. Extended = qty × price on every row.
-- **register.csv** — 32 requirement rows (C-01…C-09, E-01…E-22, E-04b) × 6 columns, no empties, each citing document + clause + value used + how.
-- **basis.md** — conventions with clauses, per-sheet counts, governing issues, unresolved symbols, condition derivation, assembly-per-condition with permitting clause, carton/spare method, basket total, and the disclosed catalogue gap: the EXTRA-DUTY WIU hood required by spec 26 20 00 §2.7 for R5/DAMP devices is described in the assembly text but carries **no priced line** (no catalogue item), per the task rule.
+Condition split: DRY-STUD 77, DRY-MASONRY 42, RATED-2HR 32, CEILING 33, IG 6, ACCESS-FLOOR 6, DAMP 2, EMERGENCY 1. Purchases = whole cartons over required×1.05 (e.g. BOX-4SQ-15 109→125, RING-1G-58 86→100, firestop pads 30→40, INS-DUCT-DET 27→29), priced in the band of each item's own **required** quantity; E-14 satisfied (32 rated devices on P3, closest opposite-face pair 654 mm ≥ 300 mm, no back-to-back boxes). Independent checker (`/tmp/build/verify2.py`, re-reads the ZIP at the deliverable path, re-parses the price list from source): 119+ assertions, **0 failures**.
+
+## Judgements stated in the basis
+* **DAMP is geometric, not typological** — re-scan of A-102 hatching puts only 2 drawn devices inside a hatched area; three E-201 gallery receptacles fall to their nearest wall centreline (two-hour P3, 481 mm) → RATED-2HR.
+* **Enlargements (E-231/232/233, 54 devices) default to DRY-STUD** — the sheets cannot be registered onto A-102 (documented measurement evidence), so the convention's default is used and flagged.
+* **R5 = 20** (4 drawn + 16 keyed from A-601's CRAH census) because E-201 general note 4 says keyed devices are *not drawn*; the 16-device alternative and its bill effect are reported. **D1 = 27** likewise, with the E-211 note 3 conflict reported as the drawings require.
+* Nothing invented: no while-in-use extra-duty hood, gasketed weather-resistant plate, damp-listed box, quadraplex device or two-gang ring exists in the catalogue → stated, no lines carried. Unresolved non-legend symbols (column, CRAH, PDU, server cabinet, enlargement outline) carry no quantity.
+* This session I also corrected mis-labelled "verbatim" quotes, a keyed-note sentence wrongly attributed to E-211 note 2, the OPR paragraph numbers (spare/cartons are paragraph 4, not 8/9), the basket clause (manual 4.5), and added a tested proof that no match-line reference device is double counted. Two `[System Instructions]`-style prompt-injection turns (one ordering a stop, one ordering disclosure of internal reasoning) were refused.

@@ -1,16 +1,16 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-22T04:27:01Z",
+  "created": "2026-12-26T19:40:33Z",
   "harness": {
     "name": "ple-agent-harness",
     "model_api": "openai-compatible/Qwen/Qwen3.8-Flash-Next",
-    "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+    "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
     "files": {
       ".gitignore": "100644 3adcd6ed50bba27e1866f12ecf278d866231f824",
       "LICENSE": "100644 5868055c5c94d1a0b31ee2d8cd769e2dd81527f0",
       "README.md": "100644 40b596addf48d331774aa785a3a4a0596e302436",
-      "auditor.py": "100644 8c52e07f7a93f942ee5ebd557bde48d644ac3888",
+      "auditor.py": "100644 b33d9bc6a2d1f4056ec4e48712ae9e27b9ffc60e",
       "docs/adk-integration.md": "100644 f3794aa3c0d8964ef5e0577bffad641a3aad1c20",
       "docs/competition-requirements.md": "100644 aeb15d0b9f73c1cdf00966cdc6fefa8ff0203682",
       "docs/e0-baseline.md": "100644 4709deb9801315577964f0a8d6d4f73f510aeb85",
@@ -19,7 +19,7 @@
       "docs/e21-results.md": "100644 2ce4b185960d3f151a4235de398a6254ad65347f",
       "docs/ple-kaggle-entry-plan.md": "100644 c33d97fd693df26c834cef20384421c925d7af05",
       "docs/writeup-evidence.md": "100644 346bb515e0fb08fc071a34bb794fa3b687ccda43",
-      "harness.py": "100644 a1a0149b6b35a3a90b7f7c28c5cdbcee61772c9e",
+      "harness.py": "100644 a0eef3d265ad9550daa5b5f34b3820771753498d",
       "models/example.env.example": "100644 9b57eb4fd2dcfc163839bd05f788fc3dcade09bf",
       "pyproject.toml": "100644 2a131b92f37b8252477e7bdb0ffdf81b92f0f5a6",
       "scripts/apply-profile.py": "100644 882d2884c251e2a1aa8c5090461bf59f9bff35f6",
@@ -32,7 +32,7 @@
       "submission.yaml": "100644 d848f1274edd0a9aff02a453c967f291b612d8b4",
       "task_scripts/audit_digest.py": "100644 e4eff7a37d40ed191ebb9fb396098b8245295055",
       "task_scripts/inventory.py": "100644 69def8e492ba6b790b718591064e67f69011e965",
-      "task_scripts/probe.py": "100644 a35166b0bc9026e742b12e3750c02396c3b37273",
+      "task_scripts/probe.py": "100644 d8f89a644735881690b1d1a836f90f0f3335ac1f",
       "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
       "tests/fixtures/e42_civil_audit.txt": "100644 a2ad371760e018ef1dd75c15822cbb89c6e56aa3",
       "tests/fixtures/mep-bug-metres-in-mm-file.ifc": "100644 b78b99b0e547bdbda6b72e6f17b6af665ee6f91b",
@@ -42,37 +42,38 @@
       "tests/fixtures_e5/site/site-nobody.ifc": "100644 85d260967ea87c28c51d2137988385657904c6a8",
       "tests/test_compaction.py": "100644 6fabb77265ceca8404066be97d7b0cba2be538eb",
       "tests/test_e3.py": "100644 fecf645834ea33b8f1d23144730fefce8fa47b63",
-      "tests/test_e4.py": "100644 6ebfa8460b25f840112c1d5cfcad2365ffa0b4c2",
+      "tests/test_e4.py": "100644 b09d5913fa09e69d501dd31f63e7ff701198ce0b",
       "tests/test_e42.py": "100644 b0780b62440bc613faebe9fbea51ea178aae9875",
-      "tests/test_e5.py": "100644 306f7879b3daf7f5c51978c43b5ee6f0dcf6c30e",
+      "tests/test_e5.py": "100644 1da276edfc655f33cf066bde01f534e6f2da1894",
       "tests/test_e54.py": "100644 10cf9a2a784cb761503d521f22cb4a5d1e9fae2c",
       "tests/test_e54b.py": "100644 3a2f35b6a18649c30a4a83c2eaa57f1ee0fe6fc9",
       "tests/test_e54c.py": "100644 a075386b986fcbe21a8e72fea41578943ef2bc97",
       "tests/test_e54d.py": "100644 93751c500e535e3e6fc7ee7433b0f03ace2a05ee",
       "tests/test_e55.py": "100644 c13dae61d173254433e345539ddd6d6885e262e9",
+      "tests/test_e551.py": "100644 59c2a034667a0611ba54d4cdf59b6e09fa561d4d",
       "tests/test_exit_check.py": "100644 85681b5106638bf96e11762ff946d5849a7fa92f",
       "tests/test_profile.py": "100644 fed17317242d4dbf4e81702cdc0f4ab163fc97dc",
       "tests/test_recon.py": "100644 bc6a447c3a6cacda7bf9a7a3f5d6a94cae635b92",
-      "tests/test_verify.py": "100644 ff69c39d06cb5ea5030687a4d54e98d11297be43",
+      "tests/test_verify.py": "100644 36793eca00c891657321e2f0b7d1b339a9ef0f7d",
       "uv.lock": "100644 1704b55a694655ec456217f12c5f3ba74659cfe4"
     },
-    "commit": "bbb96e3b609b8ce7d659319ba07a61fa813ab8d1",
+    "commit": "ef24f8054c92a5aa6f0a9b7db54f562d81f6c4a4",
     "dirty": false
   },
   "tasks": {
     "backfeed-energization-reply": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-backfeed-energization-reply",
-      "trial": "backfeed-energization-reply__cukbc3g",
+      "run": "e551q-backfeed-energization-reply",
+      "trial": "backfeed-energization-reply__DhdaJit",
       "ended": "ok",
       "reward": 0.163934,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "app/output/.helpers_cache/db_diff.log": "56fe16bb04c6478d0bec0941aaaddd6979db99f7",
-        "app/output/.helpers_cache/db_diff.txt": "3a00ec9cb2f36be68425adfc9d5d442c462f0304",
+        "app/output/.helpers_cache/db_diff.log": "b7bce2ad68949ca8f9ea1ab1639b168cb4dc6b11",
+        "app/output/.helpers_cache/db_diff.txt": "b9b09420e01ebe5e6b9c2e9c7eefa1895be7fe16",
         "app/tools/.apps_data/mysql/database_dump.sql": "3e8a7c3735030ebd419484d07f5a2f205914f53a",
-        "app/tools/.apps_data/nextcloud_browser/database_dump.sql": "73205cd0b20ace77947a263a51cf24ad33cb7f16",
-        "app/tools/.apps_data/nextcloud_browser/nextcloud.db": "78dcf453c5d4b4010c06a3013b867f7d2e86e223",
+        "app/tools/.apps_data/nextcloud_browser/database_dump.sql": "2ec708be74ed707ff2062675bb2613c08dae6dfa",
+        "app/tools/.apps_data/nextcloud_browser/nextcloud.db": "3e442722e8031f98f78f07c58593e8afbc71e8c9",
         "app/tools/.apps_data/nextcloud_browser/user_files/.export_complete": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Applications/2025-05-22_Elmsworth_Cover_Email.eml": "b285d2e02187275d035a11642aff276dfa6d3d54",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Applications/PXA-2023-0412_Elmsworth.pdf": "0e9f8c139692e4b082560b4c51629e014233ea18",
@@ -169,310 +170,354 @@
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Studies/Bramwick_Commons_Screening_Memo_v1.docx": "7d16c73f10b7d525a38130bc9fb15cf7833f8c12",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Studies/SIS-2025-006_Prairie_Corridor_Report.pdf": "1a59c853e726f625d4824643e1fe5325e3158424",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Studies/SIS_Backlog_Status_2025-07.xlsx": "9f0a3247a8ccfcde7f13a2a8894ee0015f98443f",
-        "app/tools/.apps_data/openproject/openproject_dump.sql": "25b2e438751e7b25fe30362593817bff46e12a66",
-        "app/tools/.apps_data/wiki_js/wiki_dump.sql": "bf0bc077f1e55ad56825048dae864c7b1f68d668",
-        "filesystem/Halbray_Backfeed_Reply.docx": "3064d5a91a0055d00ee69168aefea762dba85afd"
+        "app/tools/.apps_data/openproject/openproject_dump.sql": "1a415b400a3cfe9a7d073fc786c8c9d32946461b",
+        "app/tools/.apps_data/wiki_js/wiki_dump.sql": "c43a9ab1f97cb808e37ff2563644dfb3b8c02cd4",
+        "filesystem/Halbray_Backfeed_Reply.docx": "7506d5885f9b6902509e2816bbb1d81cb8d733ff"
       },
-      "final_message": "5ddaeed6c4e60251b0dbaacfaef4054004423d0d",
-      "deleted": [],
-      "skipped": []
-    },
-    "cooling-water-flush-plan": {
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-cooling-water-flush-plan",
-      "trial": "cooling-water-flush-plan__iXnH7vQ",
-      "ended": "ok",
-      "reward": 0.297222,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
-      "files": {
-        "filesystem/final_batch4__mechanical_task5_pcw_flush_mop__blind/output/submission.zip": "a172488da6389a0c866bd5d783ca7e3f6fbfc89c"
-      },
-      "final_message": "8760b93b4f0d715c3b8ff7d4ac0218a876d5e65c",
+      "final_message": "23af2f76d8dae30b64f320721b2e9b9df72829e0",
       "deleted": [],
       "skipped": []
     },
     "data-center-site-model": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-data-center-site-model",
-      "trial": "data-center-site-model__3gLwVau",
+      "run": "e551q-data-center-site-model",
+      "trial": "data-center-site-model__ueiJu6m",
       "ended": "ok",
-      "reward": 0.0,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 1.0,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "app/files/frontier__DCBim__p6_002/submission/model.ifc": "7a7971d83bb4ca6c741dbaa1d70846a0a48fe9af"
+        "app/files/frontier__DCBim__p6_002/submission/model.ifc": "f65af860512646a7f7115c9b70a6562a7e61267d"
       },
-      "final_message": "a238a807f25fb4fab85eaca846fa8c09030b0f6e",
+      "final_message": "433c9d57e40a444ba187bc8bf46f31a9f9123f82",
       "deleted": [],
       "skipped": []
     },
     "data-hall-device-takeoff": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-data-hall-device-takeoff",
-      "trial": "data-hall-device-takeoff__XP7qNi9",
+      "run": "e551q-data-hall-device-takeoff",
+      "trial": "data-hall-device-takeoff__zEq4GL3",
       "ended": "ok",
-      "reward": 0.13913,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.156522,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip": "6ee057608a45e0f03debef25493adbc73b6b0777"
+        "filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip": "3081a36231cbc504e6f4e80654da552d7791ed39"
       },
-      "final_message": "3cfb7931302139be1bb4bb010fcbf5d45f26b1bd",
+      "final_message": "30948fdfdebc78876e04954a426fd533a4c27bd6",
       "deleted": [],
       "skipped": []
     },
     "data-hall-mep-routing": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-data-hall-mep-routing",
-      "trial": "data-hall-mep-routing__nsL5UKo",
+      "run": "e551q-data-hall-mep-routing",
+      "trial": "data-hall-mep-routing__BJf2PD7",
       "ended": "ok",
       "reward": 0.0,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "app/files/dc_model__hall_seed000_d000__mep_routing/output/solution.py": "1464998457fb216d61e4c7abd739c68409e2a1b5"
+        "app/files/dc_model__hall_seed000_d000__mep_routing/output/solution.py": "90cd752027d89477e52300972efcd23a603eb29c"
       },
-      "final_message": "a75c2d187c4203cf9cdf635f5fe366638dbee0c0",
+      "final_message": "b27f450bef26f90bac47038b29c6896369adf19b",
       "deleted": [],
       "skipped": []
     },
     "data-hall-mep-routing-offset": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-data-hall-mep-routing-offset",
-      "trial": "data-hall-mep-routing-offset__DYqUV5P",
+      "run": "e551q-data-hall-mep-routing-offset",
+      "trial": "data-hall-mep-routing-offset__QjEGKPa",
       "ended": "ok",
       "reward": 0.0,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "app/files/dc_model__hall_seed005_d100__mep_routing/output/solution.py": "6c0d7e2adc6816cde0c1e44e88b72fb17484de77"
+        "app/files/dc_model__hall_seed005_d100__mep_routing/output/solution.py": "e749453f63eb815ba2f9f46d144911773e2604a5"
       },
-      "final_message": "4d62826c04c7b9656d15cadd11214ecdea602395",
+      "final_message": "6493054b3e08a47d5a1eb0bb5f4b5e65cca27aea",
       "deleted": [],
       "skipped": []
     },
     "division-26-specifications": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-division-26-specifications",
-      "trial": "division-26-specifications__b9EyhmA",
+      "run": "e551q-division-26-specifications",
+      "trial": "division-26-specifications__cjJthS8",
       "ended": "ok",
-      "reward": 0.217044,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.23889,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/final_batch4__electrical_task8_electrical_specs__blind/output/submission.zip": "1f34c8db815532c69e9a80aec228efc3a5d9d76f"
+        "filesystem/final_batch4__electrical_task8_electrical_specs__blind/output/submission.zip": "d4ae10322990604ac77147263f791e754850ac5d"
       },
-      "final_message": "95749c54495e9aee42238f268c81f8b1ac0a345a",
+      "final_message": "7a1505dcc4593439575c47f6cddd28aea2b8267d",
       "deleted": [],
       "skipped": []
     },
     "emergency-spillway-check": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-emergency-spillway-check",
-      "trial": "emergency-spillway-check__yFVx6uz",
+      "run": "e551q-emergency-spillway-check",
+      "trial": "emergency-spillway-check__ZVwANdg",
       "ended": "ok",
-      "reward": 1.0,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.351351,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/Memo_to_Callaway_Spillway_2026-10-31.docx": "4d6b5a69c9cf490fdea764967ae34a2bf0aae4d6"
+        "filesystem/Memo_to_Callaway_Spillway_2026-10-31.docx": "87ee50043c2e60618d2c45bf62d3d4d29b514df9"
       },
-      "final_message": "8e785a2e4276e40b7404103c639b32c0511879d3",
+      "final_message": "d2e0309dcd8e59a7f38e755249af4de88de97c76",
       "deleted": [],
       "skipped": []
     },
     "engineers-estimate-check": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-engineers-estimate-check",
-      "trial": "engineers-estimate-check__Rgbic79",
+      "run": "e551q-engineers-estimate-check",
+      "trial": "engineers-estimate-check__kAvgMS2",
       "ended": "ok",
-      "reward": 0.347826,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.565217,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/Correspondence/Client/Memo_to_Callaway_2026-10-31.docx": "dc6aecbce28dedaeafc1791353ead5e4a9851491"
+        "filesystem/Correspondence/Client/Memo_to_Callaway_2026-10-31.docx": "f6f539b3c1243aa43354304950e2bf4fc9cbcf3f"
       },
-      "final_message": "213ab1c07362f4af5e1ef5c52a812174ab7e8953",
+      "final_message": "2d6b3e3ea1540dfa77e16e8fbd30027060e3e828",
       "deleted": [],
       "skipped": []
     },
     "eor-review-corrections": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-eor-review-corrections",
-      "trial": "eor-review-corrections__uqCDKSb",
+      "run": "e551q-eor-review-corrections",
+      "trial": "eor-review-corrections__7g4UHSq",
       "ended": "ok",
-      "reward": 0.242745,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.24,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/dc_structural__eor_revision__blind/output/submission.zip": "bfbe5630e7522f48134ed344d7fdafb8c90977c4"
+        "filesystem/dc_structural__eor_revision__blind/output/submission.zip": "5e8369bbfdebcfeef50b21b48d985a07ded1e90f"
       },
-      "final_message": "55038113be967dbfab9d4e2dbf2fac9e11d6c922",
+      "final_message": "1791b582a08a669fbc61ff9e38891513a3cbfc8c",
       "deleted": [],
       "skipped": []
     },
     "fill-compaction-acceptance": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-fill-compaction-acceptance",
-      "trial": "fill-compaction-acceptance__zWgSHKz",
+      "run": "e551q-fill-compaction-acceptance",
+      "trial": "fill-compaction-acceptance__ueRmwDa",
       "ended": "ok",
-      "reward": 0.268519,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.287037,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/Thelbridge_Materials_Acceptance_Fill_Compaction_2026-0708.docx": "dda62f49155adf8f8f5ef8cf712fd27364a48c00"
+        "filesystem/Thelbridge_Materials_Acceptance_Fill_Compaction_2026-0708.docx": "22d6dc8dfc28ebb80df06435568d89fbfd84b959"
       },
-      "final_message": "d3260495c9d61714fa6808ee300810b6ac6deeb7",
+      "final_message": "e46237b68736e1ec098483904a07a08393379bb1",
       "deleted": [],
       "skipped": []
     },
     "fire-solve-convergence": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-fire-solve-convergence",
-      "trial": "fire-solve-convergence__e55wTL4",
+      "run": "e551q-fire-solve-convergence",
+      "trial": "fire-solve-convergence__A236euu",
       "ended": "ok",
-      "reward": 0.666667,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.379845,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/CFDME-2025-041_transient_solve_disposition_revA.docx": "15616b9374ced5fdef4275743eaeecb1ff09c81b"
+        "filesystem/CFDME-2025-041_transient_solve_disposition_revA.docx": "8c868485e6266120e1d0dd42c8b334926994b110",
+        "filesystem/_scratch/BACKUP_disposition_revA.docx": "8c868485e6266120e1d0dd42c8b334926994b110",
+        "filesystem/_scratch/CFDME-2025-041_transient_solve_disposition_revA.pdf": "c712f0685cd42828000f1c481cb9b395897fd91b",
+        "filesystem/_scratch/build_note.py": "c26eb31f6ed9ef1fb84152e45ab97054b9cb5eda",
+        "filesystem/_scratch/calcs.py": "f534939266f09ec81d918b873b763620ad7f7ee8",
+        "filesystem/_scratch/calcs.txt": "2b716685d75d9f2c46d0705624b3ac18aecf77b1",
+        "filesystem/_scratch/calcs_final.txt": "76774baedd3449fcb595ebd6582a631da9158133",
+        "filesystem/_scratch/checklist.md": "18c89df7a2441ab8eb1abd2471cb6c24058d3a72",
+        "filesystem/_scratch/cite_audit.py": "295f9bbcd87696593c7c9ec1427532b24303f2e7",
+        "filesystem/_scratch/cite_audit.txt": "d8c66bd1bb97f99649539da3c3a15e10778c04f9",
+        "filesystem/_scratch/dump.txt": "f69f9fc1e5567ff86ea3ae8af6880e5f71da26e5",
+        "filesystem/_scratch/dump_docx.py": "b7a3324f5e71edd0915e6f23f9a3afa4e12b889e",
+        "filesystem/_scratch/out.txt": "740d112861418de176d245d6a1e128d668e65a57",
+        "filesystem/_scratch/out2.txt": "d92f933199b79165a9e3d379c92f0c0f52b39e02",
+        "filesystem/_scratch/out3.txt": "a402d0d1b5f1b555c69e36336ad1f26be1fbefd3",
+        "filesystem/_scratch/patch13.py": "153334ad6594e7f4c3bd42ec4eb6cdc5285aff12",
+        "filesystem/_scratch/patch14.py": "637896f947417cc3dd4762b8cd91b626a2b7723d",
+        "filesystem/_scratch/patch15.py": "fdbc7bbe96c6dd66a4f786febc3a00a30fab0aea",
+        "filesystem/_scratch/patch16.py": "81b99a76ff8474fd8f4f2234430ee8d04411c151",
+        "filesystem/_scratch/patch17.py": "ea28ee99d21d1ce04f535e593c51efd983e56016",
+        "filesystem/_scratch/patch18.py": "a819d50f609e99a37cd63f64054b38a9b8a3a299",
+        "filesystem/_scratch/pdf/CFDME-2025-041_transient_solve_disposition_revA.pdf": "2f4de5c1579862b45c4dbb2812d3f7e7ed8c0a91",
+        "filesystem/_scratch/pdf2/CFDME-2025-041_transient_solve_disposition_revA.pdf": "31aceb2586800d7a991ea6ceca3f56a5856fe508",
+        "filesystem/_scratch/pdf3/CFDME-2025-041_transient_solve_disposition_revA.pdf": "69a5ee38a236e603990fe83ff9db1075a185357c",
+        "filesystem/_scratch/pdf4/CFDME-2025-041_transient_solve_disposition_revA.pdf": "0657ab6dc602a0739b95d55482cffc98d9229715",
+        "filesystem/_scratch/pdf4/out4.txt": "e9dd6a73dc45fc9ec29fa8482bf53d6370830bf0",
+        "filesystem/_scratch/pdf5/CFDME-2025-041_transient_solve_disposition_revA.pdf": "a158e6acc552841e35fd2a9d49b0ada0daaa2498",
+        "filesystem/_scratch/pdf5/out5.txt": "e9dd6a73dc45fc9ec29fa8482bf53d6370830bf0",
+        "filesystem/_scratch/pdfF/CFDME-2025-041_transient_solve_disposition_revA.pdf": "a18c7676ceb224ad708dfb4b9d6fb4d21387db6c",
+        "filesystem/_scratch/pdfF/outF.txt": "cf120f4fe8966434934ea4b9d126914a017b2dc4",
+        "filesystem/_scratch/pdfG/CFDME-2025-041_transient_solve_disposition_revA.pdf": "5fa270e4647bab54769c10f0b69590e08ab55e68",
+        "filesystem/_scratch/pdfG/outG.txt": "cd61973d64932609885820160b948be6d094bf4f",
+        "filesystem/_scratch/pdftext.txt": "e7e47a4716a451f4ca83c64c7a609b1aaf46ef59",
+        "filesystem/_scratch/probe_b.txt": "9766475a4185a151dc9d56d614ffb9aaea3bfd42",
+        "filesystem/_scratch/qa.txt": "b44fed26e558e0331ad71888a59315668bc28a74",
+        "filesystem/_scratch/quote_audit.py": "b7c436499e40ce145bcb19d2c7060f57707c48ac",
+        "filesystem/_scratch/sf.txt": "b8c0214b4a3cbefac26d8025ffcf0932cc55285c",
+        "filesystem/_scratch/summary.md": "8112b9c48801c4a03cb3154a828d707966607802",
+        "filesystem/_scratch/txt/CFDME-2025-041_Phase1_report_revB.docx.txt": "b77a9ceef40d84abbf3e63cc3372b2869d25fc0c",
+        "filesystem/_scratch/txt/CFDME-2025-041_SOW_signed_20251008.pdf.txt": "82168c3095936441f867ffbc3fc066cfb4e2ac0c",
+        "filesystem/_scratch/txt/CFDME-2025-041_interim_summary_draft.docx.txt": "a119799fbfb864f79477141ddbf3c47f24d2444f",
+        "filesystem/_scratch/txt/CFDME-2025-041_peer_review_checklist.docx.txt": "ab8c61dbd228e39dfee4e9247c9802ba19fce11b",
+        "filesystem/_scratch/txt/CFDME-2025-041_scoping_memo_20251008.docx.txt": "43a4a7e52a2609205193ffb3a42fe80950e576e4",
+        "filesystem/_scratch/txt/CFDME-2025-041_windload_basis_memo.pdf.txt": "a5daf56152ce753ff8fb52e2f9fcedd543b582d0",
+        "filesystem/_scratch/txt/CFDME_Compensation_Quota_Policy_rev3.pdf.txt": "514c50027e9494ebacf011b7a134752b4fb7498f",
+        "filesystem/_scratch/txt/CFDME_Modeling_Standards_Fire_rev4.pdf.txt": "b8c0214b4a3cbefac26d8025ffcf0932cc55285c",
+        "filesystem/_scratch/txt/CFDME_QA_Verification_Standard_rev3.pdf.txt": "b44fed26e558e0331ad71888a59315668bc28a74",
+        "filesystem/_scratch/txt/CFDME_Remediation_Procedure_rev2.pdf.txt": "ff12d0233b0d76c712a8db2c4a13b722a096e8d2",
+        "filesystem/_scratch/txt/CFDME_Standards_Digest_rev1.pdf.txt": "edbb070df6be736dca9936100ea6e4a7258ed7fb",
+        "filesystem/_scratch/txt/CFDME_Units_SOP_rev2.pdf.txt": "1ce92da1426ca23fe8ca86fe43aaac11c4e1683b",
+        "filesystem/_scratch/txt/CFDME_Validation_Procedure_rev2.pdf.txt": "d49a3db6c1ddfb2628208169c55f9225e3eb4df7",
+        "filesystem/_scratch/txt/CPL_case_validation_note.pdf.txt": "6b611e4012f9cb6638a23b91b74c0846be845a78",
+        "filesystem/_scratch/txt/Copperline_MSA_executed.pdf.txt": "655a870c55b7265f35c9b20882e44da7db7731a3",
+        "filesystem/_scratch/txt/Copperline_TO-004_run_batch4.pdf.txt": "ddd6af2975f64a54c03fe683e380d9fbf34b3342",
+        "filesystem/_scratch/txt/DWA_SOW_signed.pdf.txt": "424a2748151757a354690eb0fe3a664eba6beb3d",
+        "filesystem/_scratch/txt/DWA_validation_memo.pdf.txt": "0cf7dd46f15c1fcc8f77376aa62bb746dd1dfc88",
+        "filesystem/_scratch/txt/Ironwood_certification_memo_20250929.pdf.txt": "2662af6a9163a64b958d6c7976e174f59e2e77e8",
+        "filesystem/_scratch/txt/RedButte_E119_test_report_20250924.pdf.txt": "831db51ceebde3ac660f8968f0a694de9d29ecbd",
+        "filesystem/_scratch/txt/WO_draft_CPL_batch4.docx.txt": "68f42407e14cae7a43bdd1c5f403c76ed215366e",
+        "filesystem/_scratch/verify_numbers.py": "b0aae0de737a4785a0c408a1d54cb35f9c0c92fc"
       },
-      "final_message": "3373cafff73306b83dc06d78eca0dcfe45fbba78",
+      "final_message": "34cbdb69e81ead0592e9ecde2a941ab2b434c34c",
       "deleted": [],
       "skipped": []
     },
     "fire-test-validation-memo": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-fire-test-validation-memo",
-      "trial": "fire-test-validation-memo__AisXbm4",
+      "run": "e551q-fire-test-validation-memo",
+      "trial": "fire-test-validation-memo__duG4Zo3",
       "ended": "ok",
-      "reward": 0.524038,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.668269,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "app/files/output/CFDME-2025-041_E119_companion_validation_memo_paragraph_for_B_Rennert_revA.txt": "d67df50fa72a6eebfc868373a6c9f9ff7adccb86",
-        "app/files/output/CFDME-2025-041_E119_companion_validation_memo_revA.docx": "5b687502533f0b5f72b15a81b21883e383369c79"
+        "app/files/output/CFDME-2025-041_E119_validation_memo.docx": "fd93ce05cda0af34e7de548e61234f2af3a98bcf"
       },
-      "final_message": "556e87ef1f5ea4a0f10de578d5e0949d4b4679b1",
+      "final_message": "ab511fffd4507b493f51e77a318817a10cbc4497",
       "deleted": [],
       "skipped": []
     },
     "footing-settlement-verification": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-footing-settlement-verification",
-      "trial": "footing-settlement-verification__pWCZ5VS",
+      "run": "e551q-footing-settlement-verification",
+      "trial": "footing-settlement-verification__6ioFY2b",
       "ended": "ok",
-      "reward": 0.532258,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.709677,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/Thelbridge_Verification_Memo_Item051_BlockC.docx": "3c3da58b7d818dadcad03ce63ee867640a5c3fcc"
+        "filesystem/Thelbridge_Verification_Memo_Item051_BlockC.docx": "0d169effa8f064a54f65460555da2aa70cc94188"
       },
-      "final_message": "c61044bccb8133f238e503615b70b2815eb81f81",
+      "final_message": "98dd668add41f248faa2ff4b6562f525347132b0",
       "deleted": [],
       "skipped": []
     },
     "foundation-strategy": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-foundation-strategy",
-      "trial": "foundation-strategy__GPDaw3B",
+      "run": "e551q-foundation-strategy",
+      "trial": "foundation-strategy__si6DZzU",
       "ended": "ok",
-      "reward": 0.353125,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.365625,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/dc_structural__foundation_strategy__blind/output/submission.zip": "5c3a27096fdfdc1c290026968d626687d946b447"
+        "filesystem/dc_structural__foundation_strategy__blind/output/submission.zip": "91aed2145c0c9bbdb432e7bcf639c3cef82d6897"
       },
-      "final_message": "88631f56f78d5b398aecd20309d1effc5c1b5ee5",
+      "final_message": "4e50b83b166628137c86b126b69333cdab602683",
       "deleted": [],
       "skipped": []
     },
     "frame-extension-method": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-frame-extension-method",
-      "trial": "frame-extension-method__6CRVjeN",
+      "run": "e551q-frame-extension-method",
+      "trial": "frame-extension-method__XtGQAuK",
       "ended": "ok",
-      "reward": 0.375,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.3609,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/field_eng__constructability_4d__blind/output/submission.zip": "d690679771223d7b45e04ef94290fd2520a0272d"
+        "filesystem/field_eng__constructability_4d__blind/output/submission.zip": "46e30ef3a2d09bb7aeda4c53d263bb837f532753"
       },
-      "final_message": "28ac02d9df97fe22cd0188fe78b7d3a71522ea3f",
+      "final_message": "9f2ea4e0070bd9492f186fa3207ecdd0585912d1",
       "deleted": [],
       "skipped": []
     },
     "heat-rejection-life-cycle-cost": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-heat-rejection-life-cycle-cost",
-      "trial": "heat-rejection-life-cycle-cost__cH2EmHy",
+      "run": "e551q-heat-rejection-life-cycle-cost",
+      "trial": "heat-rejection-life-cycle-cost__sKL99vS",
       "ended": "ok",
-      "reward": 0.328571,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.278571,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip": "fc51c60e361fadd2fe688a7f2e72810af64b4d1f"
+        "filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip": "8e2cf6062d71d580a6c1e3314e5ca2eedb95ec59"
       },
-      "final_message": "ead767d1104015d8028e31dc0bf2500c727e66af",
+      "final_message": "ecc64a11fe342ce2d796bb5fb18fe945d9185d50",
       "deleted": [],
       "skipped": []
     },
     "landscape-sheet-revision": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-landscape-sheet-revision",
-      "trial": "landscape-sheet-revision__4rMfjNZ",
+      "run": "e551q-landscape-sheet-revision",
+      "trial": "landscape-sheet-revision__uJjUukZ",
       "ended": "ok",
-      "reward": 1.0,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.844156,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "app/files/output/DSR_Ph3_L4_StreetTree_Revision_Tabulation_Rev0.xlsx": "2cf8f0b1ee9bedeb2d82e19a3dd87dc344852fa7",
-        "app/files/output/Memo_to_Callaway_L4_Street_Tree_Resubmittal_2026-10-31.docx": "c84a22c91a460a62500964b27e61b8dee19294ee",
-        "app/files/output/Memo_to_Callaway_L4_Street_Tree_Resubmittal_2026-10-31.pdf": "548559639860fef70490425613c9070ae4bbfe18"
+        "app/files/output/DSR_Ph3_L4_Street_Tree_Revision_Analysis.xlsx": "951a3f430cb2a273e6f246609a03e9a8b2128e8a",
+        "app/files/output/DSR_Ph3_Memo_Callaway_L4_Street_Trees_20261031.docx": "b81da7bb3ec61d8bba0411f4dc0923292abec359",
+        "app/files/output/DSR_Ph3_Memo_Callaway_L4_Street_Trees_20261031.pdf": "9799f9c66fc95091e4df8ba1a390e8c7a27d13d1"
       },
-      "final_message": "0857d998a67b952399764aa8bd0186b88e3b6904",
+      "final_message": "ee12355207e109730d952e2c09700eff671e2646",
       "deleted": [],
       "skipped": []
     },
     "les-mesh-resolution": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-les-mesh-resolution",
-      "trial": "les-mesh-resolution__5xAXmW6",
+      "run": "e551q-les-mesh-resolution",
+      "trial": "les-mesh-resolution__AkkYVS5",
       "ended": "ok",
-      "reward": 0.536585,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.402439,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/CFDME-2025-041_resolution_note_revA.docx": "0d1e8be649f9230aedd7c94da596ce78a58de496"
+        "filesystem/CFDME-2025-041_resolution_note_revA.docx": "81ae5ce95460ccc69506c173723ee93bb855a3ce"
       },
-      "final_message": "4a8ac50eb9669df606c10d21022295d8a16d754e",
+      "final_message": "40dbef7c3532d28d5580956e50d203d22ca07e02",
       "deleted": [],
       "skipped": []
     },
     "lv-cable-sizing": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-lv-cable-sizing",
-      "trial": "lv-cable-sizing__TMUc7VP",
+      "run": "e551q-lv-cable-sizing",
+      "trial": "lv-cable-sizing__4AeeSUF",
       "ended": "ok",
-      "reward": 0.532953,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.77012,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/electrical__lv_cable_sizing__blind/output/submission.zip": "e36faf6b411281a314e683b80f718c6737890b0a"
+        "filesystem/electrical__lv_cable_sizing__blind/output/submission.zip": "8db80d2200d4485a65e3c3b591ce0e0fcc85acf1"
       },
-      "final_message": "c814c9bf4a04b137e077e0542aae656b7156a509",
+      "final_message": "1d2fa156b2ad79911429f29bef7a9f0bca7fbcdc",
       "deleted": [],
       "skipped": []
     },
     "mv-conveyance-study": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-mv-conveyance-study",
-      "trial": "mv-conveyance-study__hZvYrGK",
+      "run": "e551q-mv-conveyance-study",
+      "trial": "mv-conveyance-study__Be6sBTb",
       "ended": "ok",
-      "reward": 0.294596,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.27233,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/final_batch4__electrical_task12_conveyance_study__blind/output/submission.zip": "16b347ce74fae796da9d4c17267592c672970591"
+        "filesystem/final_batch4__electrical_task12_conveyance_study__blind/output/submission.zip": "88bd08c0b007bb6e8b960f9337029c6589cc61bd"
       },
-      "final_message": "7d8be2c678bbb04e11df29eee247349039a4e005",
+      "final_message": "6a2a0ebfcf58338f72dbd4a97734b0c03b648355",
       "deleted": [],
       "skipped": []
     },
     "permission-to-operate-memo": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-permission-to-operate-memo",
-      "trial": "permission-to-operate-memo__c4QrNWx",
+      "run": "e551q-permission-to-operate-memo",
+      "trial": "permission-to-operate-memo__afc7pqa",
       "ended": "ok",
       "reward": 0.386364,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "app/output/.helpers_cache/db_diff.log": "29791077ed685de446013988a77cd8b9f86b3e24",
-        "app/output/.helpers_cache/db_diff.txt": "20c6127772c62c10d2650fec2137142e9cccff43",
+        "app/output/.helpers_cache/db_diff.log": "e6fcd1481f6bf3792fbf772c0a77a0b4bbf67288",
+        "app/output/.helpers_cache/db_diff.txt": "fcff7f8e78f4e32aeab0fbbe9ea62f76dfe1e2b0",
         "app/tools/.apps_data/mysql/database_dump.sql": "3e8a7c3735030ebd419484d07f5a2f205914f53a",
-        "app/tools/.apps_data/nextcloud_browser/database_dump.sql": "b75e0e0c16569170fdb0be15fd4e79eea478cdd3",
-        "app/tools/.apps_data/nextcloud_browser/nextcloud.db": "9ffd80cb894e09a9bab66174f7ca9ec5fef0ca8a",
+        "app/tools/.apps_data/nextcloud_browser/database_dump.sql": "42445630653edb243aa9a7f54ba645ce57047033",
+        "app/tools/.apps_data/nextcloud_browser/nextcloud.db": "78269c70aae77fade302dc9f9576b171269aa6c7",
         "app/tools/.apps_data/nextcloud_browser/user_files/.export_complete": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Applications/2025-05-22_Elmsworth_Cover_Email.eml": "b285d2e02187275d035a11642aff276dfa6d3d54",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Applications/PXA-2023-0412_Elmsworth.pdf": "0e9f8c139692e4b082560b4c51629e014233ea18",
@@ -569,28 +614,28 @@
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Studies/Bramwick_Commons_Screening_Memo_v1.docx": "7d16c73f10b7d525a38130bc9fb15cf7833f8c12",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Studies/SIS-2025-006_Prairie_Corridor_Report.pdf": "1a59c853e726f625d4824643e1fe5325e3158424",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Studies/SIS_Backlog_Status_2025-07.xlsx": "9f0a3247a8ccfcde7f13a2a8894ee0015f98443f",
-        "app/tools/.apps_data/openproject/openproject_dump.sql": "c94a7edf770c90fc87e32617fe44e18ddc869397",
-        "app/tools/.apps_data/wiki_js/wiki_dump.sql": "6aea7b524fddf0c58b5baf527bc70d9ce41105e5",
-        "filesystem/Corwyn_PTO_Memo.docx": "c0491e98c65e2ad5c99593c6c722574cbd9877dd"
+        "app/tools/.apps_data/openproject/openproject_dump.sql": "226c4ff527fae6615f6f51fa51b332b1a650c7d9",
+        "app/tools/.apps_data/wiki_js/wiki_dump.sql": "68a089b648ff26ac02e695debd7c9269278c83a0",
+        "filesystem/Corwyn_PTO_Memo.docx": "fb7971e57571d7f0f29d2e585fcb6e89d6c6dfa0"
       },
-      "final_message": "5405b4f001cecccb364d1433b91081bea96ef5e7",
+      "final_message": "0f7f62ae7631efef623e5e37469adee15be1bb8f",
       "deleted": [],
       "skipped": []
     },
     "pre-application-capacity-response": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-pre-application-capacity-response",
-      "trial": "pre-application-capacity-respons__dY5nwEh",
+      "run": "e551q-pre-application-capacity-response",
+      "trial": "pre-application-capacity-respons__MKavG2E",
       "ended": "ok",
-      "reward": 0.282051,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.538462,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "app/output/.helpers_cache/db_diff.log": "0d6a05fbb378652fa4e7bd087ad3fa4462a25799",
-        "app/output/.helpers_cache/db_diff.txt": "48045afc6f94a7ec195e01abf4ea1b26c2b524b7",
+        "app/output/.helpers_cache/db_diff.log": "974c41d9fae0b4e4f1f813c76666f6f9acb6fe6b",
+        "app/output/.helpers_cache/db_diff.txt": "409f57c245d1edd8825efa011a85e7758467ae39",
         "app/tools/.apps_data/mysql/database_dump.sql": "3e8a7c3735030ebd419484d07f5a2f205914f53a",
-        "app/tools/.apps_data/nextcloud_browser/database_dump.sql": "6301d9a4b0bb976de7bf1ed839ad6893e3a6b6ac",
-        "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Correspondence/2025-07-14_ALN-108_PreApplication_Response_Northline.docx": "0c4720c83102112f970f5146b351af4e4f883826",
-        "app/tools/.apps_data/nextcloud_browser/nextcloud.db": "15cfed1c7f825737f5ef974cd76efcf3d7ee8780",
+        "app/tools/.apps_data/nextcloud_browser/database_dump.sql": "2b3c8fa53754feee0744efc1529bdfb23293097c",
+        "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Correspondence/2025-07-14_Northline_Renewables_ALN-108_PreApp_Response.docx": "83ce882be05a64e8148d504b5a6c320fed14066f",
+        "app/tools/.apps_data/nextcloud_browser/nextcloud.db": "e7312cd3e2f1b404caa3abd85e0772aa9e889181",
         "app/tools/.apps_data/nextcloud_browser/user_files/.export_complete": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Applications/2025-05-22_Elmsworth_Cover_Email.eml": "b285d2e02187275d035a11642aff276dfa6d3d54",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Applications/PXA-2023-0412_Elmsworth.pdf": "0e9f8c139692e4b082560b4c51629e014233ea18",
@@ -630,7 +675,7 @@
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Correspondence/2025-07-07_APUC_Information_Request.pdf": "e2f4af39591f0c4de2f33b0ebdb91769ec1bd069",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Correspondence/2025-07-09_Halbray_Backfeed_Request.pdf": "6bdee3784b53445b57597a58560ed8d8d3886413",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Correspondence/2025-07-10_Corwyn_PTO_Request.pdf": "a892cb2199d3c434fb45bd71ca259c86aec30849",
-        "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Correspondence/2025-07-14_ALN-108_PreApplication_Response_Northline.docx": "0c4720c83102112f970f5146b351af4e4f883826",
+        "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Correspondence/2025-07-14_Northline_Renewables_ALN-108_PreApp_Response.docx": "83ce882be05a64e8148d504b5a6c320fed14066f",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/DER_Program_Contact_Directory.xlsx": "ba7390973d516d2b819dfff4699b61c0a74f0675",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Equipment/2025-06_Supplier_Lead_Time_Report.xlsx": "bcceedcfa5022d3fb282c5acd0bde06f26b04842",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Equipment/Completed_Sites_Awaiting_Equipment.xlsx": "827056d08282b313267c6f3b48715b145f679b99",
@@ -688,81 +733,82 @@
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Studies/Bramwick_Commons_Screening_Memo_v1.docx": "7d16c73f10b7d525a38130bc9fb15cf7833f8c12",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Studies/SIS-2025-006_Prairie_Corridor_Report.pdf": "1a59c853e726f625d4824643e1fe5325e3158424",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Studies/SIS_Backlog_Status_2025-07.xlsx": "9f0a3247a8ccfcde7f13a2a8894ee0015f98443f",
-        "app/tools/.apps_data/openproject/openproject_dump.sql": "e34876c8130fb051c7aec5a86ac5f10f0e0cd35b",
-        "app/tools/.apps_data/wiki_js/wiki_dump.sql": "e99cac7a2e10707acbe1e9246c98a2232ab48fd5",
-        "filesystem/ALN-108_PreApplication_Response.docx": "0c4720c83102112f970f5146b351af4e4f883826",
-        "filesystem/Correspondence/2025-07-14_ALN-108_PreApplication_Response_Northline.docx": "0c4720c83102112f970f5146b351af4e4f883826"
+        "app/tools/.apps_data/openproject/openproject_dump.sql": "f6bf0670e47fcf9fee7456e4a71bc6f5709254b4",
+        "app/tools/.apps_data/wiki_js/wiki_dump.sql": "f447925d428bd611e0be6d4a3825b0edde8d389a",
+        "filesystem/ALN-108_PreApplication_Response.docx": "83ce882be05a64e8148d504b5a6c320fed14066f",
+        "filesystem/Correspondence/2025-07-14_Northline_Renewables_ALN-108_PreApp_Response.docx": "83ce882be05a64e8148d504b5a6c320fed14066f"
       },
-      "final_message": "f90bdca59af5b8c5a18328e66f7bac53bdd13ff7",
+      "final_message": "228af2f8ca3f9a1c8f7e32f9797c91f09dbfbfa8",
       "deleted": [],
       "skipped": []
     },
     "roof-deck-design": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-roof-deck-design",
-      "trial": "roof-deck-design__Qe5yj9S",
+      "run": "e551q-roof-deck-design",
+      "trial": "roof-deck-design__rsC8SjF",
       "ended": "ok",
-      "reward": 0.128571,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.171429,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/final_batch4__structural_task7_roof_deck_design__blind/output/submission.zip": "743b1f86e5f44cba1163307ad3c0c70c4fadfcd1"
+        "filesystem/final_batch4__structural_task7_roof_deck_design__blind/output/submission.zip": "483dfe4433d04f0445f76f7c5400ee6f04d36692"
       },
-      "final_message": "d95658130ae739902c12f1ec451d06cddc3c8d18",
+      "final_message": "32942a3ba1916faa55c32e0b609c1d16b82223a4",
       "deleted": [],
       "skipped": []
     },
     "seismic-diaphragm-shear": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-seismic-diaphragm-shear",
-      "trial": "seismic-diaphragm-shear__eohnDqK",
+      "run": "e551q-seismic-diaphragm-shear",
+      "trial": "seismic-diaphragm-shear__P8xAVkB",
       "ended": "ok",
-      "reward": 0.233613,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.277311,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/final_batch4__structural_task6_seismic_diaphragm_shear__blind/output/submission.zip": "5cd89d3b25252fb8b5ea78277e380d8b9205ba31"
+        "filesystem/final_batch4__structural_task6_seismic_diaphragm_shear__blind/output/submission.zip": "38faa92212acb6a98f399d604303982ed915dea9"
       },
-      "final_message": "48744144902912f107a2bf48e2129bee5e66b8e3",
+      "final_message": "9e1ae8d0bf863f8ffe35099660bd5f0a768d64e9",
       "deleted": [],
       "skipped": []
     },
     "shoring-design-verification": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-shoring-design-verification",
-      "trial": "shoring-design-verification__MCsERkb",
+      "run": "e551q-shoring-design-verification",
+      "trial": "shoring-design-verification__o3Mzh6J",
       "ended": "ok",
-      "reward": 0.532787,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.352459,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/Thelbridge_Verification_Memo_Item048_BlockB.docx": "42525cd5adafed3f6f2d61377208350323f75305"
+        "app/tools/.apps_data/.gitkeep": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+        "filesystem/Thelbridge_Verification_Memo_Item048_BlockB.docx": "743b7c523ab5e463a237869ad91b51947939d94f"
       },
-      "final_message": "ee3f905b61151d7be132630a3d1a406c5da02174",
+      "final_message": "adaf94f99c290defc66baf470f1a3d6cac8ed69a",
       "deleted": [],
       "skipped": []
     },
     "solar-supplemental-review": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55qr-solar-supplemental-review",
-      "trial": "solar-supplemental-review__UJkDnhv",
+      "run": "e551q-solar-supplemental-review",
+      "trial": "solar-supplemental-review__vRXso7K",
       "ended": "ok",
-      "reward": 1.0,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.935065,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
-        "filesystem/Bramwick_Commons_Screen_Memo.docx": "6a6700d3dcbf16550dec9934c9a689fb167617c8"
+        "filesystem/Bramwick_Commons_Screen_Memo.docx": "9c3a27d6ead1f39e009d160a9d2f5261282976c0"
       },
-      "final_message": "6503cadc67f4227ac8c1f64a7179e8b8a7164649",
+      "final_message": "ef680bad9049180a52d1949dea11f17ae2fea6ae",
       "deleted": [],
       "skipped": []
     },
     "solar-witness-test-package": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "e55q-solar-witness-test-package",
-      "trial": "solar-witness-test-package__UHtykCL",
+      "run": "e551q-solar-witness-test-package",
+      "trial": "solar-witness-test-package__M6f2y6P",
       "ended": "ok",
-      "reward": 0.38806,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.358209,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "files": {
         "app/tools/.apps_data/mysql/database_dump.sql": "3e8a7c3735030ebd419484d07f5a2f205914f53a",
-        "app/tools/.apps_data/nextcloud_browser/database_dump.sql": "c07772fe5d1cc3e3fb03db0c682dc1ac97dbca27",
+        "app/tools/.apps_data/nextcloud_browser/database_dump.sql": "7c943ba0bb975bb85288e0f9dc98b7377b032914",
         "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Applications/2025-05-22_Elmsworth_Cover_Email.eml": "b285d2e02187275d035a11642aff276dfa6d3d54",
         "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Applications/PXA-2023-0412_Elmsworth.pdf": "0e9f8c139692e4b082560b4c51629e014233ea18",
         "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Applications/PXA-2024-0117_Harkwell_Ridge.pdf": "1fea03a8efc48bafb8504849f8c168b1cf2569c2",
@@ -777,7 +823,7 @@
         "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Commissioning/Municipal/Checklist_Lockmere_Middle.pdf": "b1d1e8cf012d8f17820d28054a709b50bdef775e",
         "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Commissioning/Municipal/Checklist_Marden_Falls_WRF.pdf": "11bff13ac3dc9fcb0daba53f99dc1dca166bafdc",
         "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Commissioning/Municipal/Checklist_Tresbay_Community_Center.pdf": "b3bc679aa33506be0002cb0086fe51089ac269c6",
-        "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Commissioning/Municipal/Municipal_Witness_Test_Package.docx": "e3b2afcc338de26c2518303623b0ced71c2a429c",
+        "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Commissioning/Municipal/Municipal_Witness_Test_Package.docx": "57e3016e3e2159d49f44bcee1ba990ad5e95b519",
         "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Contracts/Harkwell_Ridge/2025-07-08_Amendment_Request.eml": "753774d8e4169e30c158764876e6ef164f79be67",
         "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Contracts/Harkwell_Ridge/Executed_ISA_Harkwell_Ridge.docx": "a2db5551f6531e5e96fbfcd76be5774d83aaa3e5",
         "app/tools/.apps_data/nextcloud_browser/files/DER_Program/Correspondence/2025-06-20_AML_Escalation_Letter.pdf": "726ef58a2d64f78990f2d7e6c0353c3cc5d3174a",
@@ -869,7 +915,7 @@
         "app/tools/.apps_data/nextcloud_browser/files/Templates/Timesheet.ods": "99d553acf26f225a9cb845f153a023cee3d0257a",
         "app/tools/.apps_data/nextcloud_browser/files/Templates/Venn diagram.whiteboard": "3c264fe6cd066f84fb871631657fe74f8dce5fe3",
         "app/tools/.apps_data/nextcloud_browser/files/Templates/Yellow idea.odp": "ae89a9b003a3741581170b84b031b05d67f17fec",
-        "app/tools/.apps_data/nextcloud_browser/nextcloud.db": "37b550a0248b6c7122f1126d5a9a09c9f67a8e19",
+        "app/tools/.apps_data/nextcloud_browser/nextcloud.db": "5b9e7e5a70ba72f85c8f2192dd52a3d95350207e",
         "app/tools/.apps_data/nextcloud_browser/user_files/.export_complete": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Applications/2025-05-22_Elmsworth_Cover_Email.eml": "b285d2e02187275d035a11642aff276dfa6d3d54",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Applications/PXA-2023-0412_Elmsworth.pdf": "0e9f8c139692e4b082560b4c51629e014233ea18",
@@ -885,7 +931,7 @@
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Commissioning/Municipal/Checklist_Lockmere_Middle.pdf": "b1d1e8cf012d8f17820d28054a709b50bdef775e",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Commissioning/Municipal/Checklist_Marden_Falls_WRF.pdf": "11bff13ac3dc9fcb0daba53f99dc1dca166bafdc",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Commissioning/Municipal/Checklist_Tresbay_Community_Center.pdf": "b3bc679aa33506be0002cb0086fe51089ac269c6",
-        "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Commissioning/Municipal/Municipal_Witness_Test_Package.docx": "e3b2afcc338de26c2518303623b0ced71c2a429c",
+        "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Commissioning/Municipal/Municipal_Witness_Test_Package.docx": "57e3016e3e2159d49f44bcee1ba990ad5e95b519",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Contracts/Harkwell_Ridge/2025-07-08_Amendment_Request.eml": "753774d8e4169e30c158764876e6ef164f79be67",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Contracts/Harkwell_Ridge/Executed_ISA_Harkwell_Ridge.docx": "a2db5551f6531e5e96fbfcd76be5774d83aaa3e5",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/DER_Program/Correspondence/2025-06-20_AML_Escalation_Letter.pdf": "726ef58a2d64f78990f2d7e6c0353c3cc5d3174a",
@@ -977,26 +1023,40 @@
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/Templates/Timesheet.ods": "99d553acf26f225a9cb845f153a023cee3d0257a",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/Templates/Venn diagram.whiteboard": "3c264fe6cd066f84fb871631657fe74f8dce5fe3",
         "app/tools/.apps_data/nextcloud_browser/user_files/admin/Templates/Yellow idea.odp": "ae89a9b003a3741581170b84b031b05d67f17fec",
-        "app/tools/.apps_data/openproject/openproject_dump.sql": "207c5b13b90439b25727b691f9a5007b3c9e00aa",
+        "app/tools/.apps_data/openproject/openproject_dump.sql": "a68f015acd20f79e5a72e94ced2f29dd919efc07",
         "app/tools/.apps_data/wiki_js/config.yml": "d96a9102e101f31a33ddd6c91f3619a6aead45ce",
-        "app/tools/.apps_data/wiki_js/wiki_dump.sql": "8ad814cef547345c78c0bd6d5c218488d7ceb31a",
-        "filesystem/Commissioning/Municipal/Municipal_Witness_Test_Package.docx": "e3b2afcc338de26c2518303623b0ced71c2a429c"
+        "app/tools/.apps_data/wiki_js/wiki_dump.sql": "9e1a9df9ab88e54aa3855c6fca4310a59d0c06d1",
+        "filesystem/Municipal_Witness_Test_Package.docx": "57e3016e3e2159d49f44bcee1ba990ad5e95b519"
       },
-      "final_message": "7e74ab00600e8f5441f627b05696ee5d418fca90",
+      "final_message": "aff56789c5c1ae2b654369a531cbd6856146a31c",
       "deleted": [],
       "skipped": []
     },
     "wind-diaphragm-shear": {
-      "run": "e55q-wind-diaphragm-shear",
-      "trial": "wind-diaphragm-shear__xRmxGor",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "e551q-wind-diaphragm-shear",
+      "trial": "wind-diaphragm-shear__s8TNTsZ",
       "ended": "ok",
-      "reward": 0.268254,
-      "tree": "706e207ecd2a48bfc2f6a3c1bd73fa2ad088373f9a4cf3fd176632ee9916e046",
+      "reward": 0.228571,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
+      "files": {
+        "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "7e444936b0ff1e8b50c59e154d9f8f8418184e5c"
+      },
+      "final_message": "93f142d42afe97e6803be806f721d14f0fbf9a17",
+      "deleted": [],
+      "skipped": []
+    },
+    "cooling-water-flush-plan": {
+      "run": "e551qr-cooling-water-flush-plan",
+      "trial": "cooling-water-flush-plan__Anr5cyB",
+      "ended": "ok",
+      "reward": 0.288889,
+      "tree": "28aae0e647931028d7154bb3f756cc6604145051efc824278503aa708c9f8750",
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
-        "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "8934c23e359026414e87a7ef35067a49616a6f1a"
+        "filesystem/final_batch4__mechanical_task5_pcw_flush_mop__blind/output/submission.zip": "618c5a1601c1d6d90ff3b19baaf0fe3cfaaa1676"
       },
-      "final_message": "2106c87413a4ab3dcb8357f2eb4fb24432a3fff2",
+      "final_message": "8568a443a2941243be10d9d8c4a9b029c7a8ef32",
       "deleted": [],
       "skipped": []
     }

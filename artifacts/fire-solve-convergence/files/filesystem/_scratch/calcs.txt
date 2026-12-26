@@ -1,0 +1,55 @@
+f_expected = 1.5*3.0^-0.5 = 0.866025 Hz -> 0.87 Hz
+T_expected = 1/f = 1.154701 s -> 1.15 s
+run showed T = 1.15 s ; implied f = 0.869565 Hz -> 0.87 Hz
+period difference = (1.154701-1.15)/1.154701 = 0.4071%  (run SHORT by 0.41%)
+frequency difference = 0.4087% (run HIGH by 0.41%)
+vs standard's printed 0.87 Hz / 1.15 s : 0.00%
+
+samples/period required >= 25; exact bound = T/25 = 0.046188 s
+   writeInterval 0.0462 s -> 24.9935 samples/period  FAIL
+   writeInterval 0.0461 s -> 25.0477 samples/period  OK
+   writeInterval 0.0460 s -> 25.1022 samples/period  OK
+   writeInterval 0.0459 s -> 25.1569 samples/period  OK
+CHOSEN writeInterval = 0.0460 s (25.10 samples/period on unrounded T; 25.00 on printed 1.15 s)
+   with 0.0461 s -> 25.05 samples/period but on the printed 1.15 s -> 24.95 (<25, fails)
+
+20 puffing periods = 23.094011 s
+   endTime 23.09 s -> 19.9965 complete periods FAIL
+   endTime 23.10 s -> 20.0052 complete periods OK
+   endTime 23.00 s -> 19.9186 complete periods FAIL
+productive window = 23.10 s ; recorded startup clearance = 8.00 s (three-grid study fine-grid note)
+AUTHORIZED endTime (cold start, startTime 0 s) = 31.10 s ; post-clearance window = 23.10 s = 20.01 periods
+write steps at 23.1000: total floor(31.1/0.046) = 676 ; in productive window = 502
+simulated seconds reached / period = 26.93
+
+run of record (fine LES grid): 40.00 s simulated in 5.7500 h = 5 h 45 m
+rate = 0.143750 h/s = 8.6250 min/s ; inverse = 6.9565 simulated s per wall-clock h
+authorized case (31.10 s): 31.10 s x 8.6250 min/s = 268.2375 min = 4 h 28.24 m -> 4 h 28 m
+   six cases (SOW 3.1): 1609.4250 min = 26.8238 h -> 26 h 49 m
+window only (23.10 s): 23.10 s x 8.6250 min/s = 199.2375 min = 3 h 19.24 m -> 3 h 19 m
+   six cases (SOW 3.1): 1195.4250 min = 19.9238 h -> 19 h 55 m
+8 cases if 270deg pair treated as net-new on top of six: 2145.9 min -> 35 h 46 m
+attempt 3: ExecutionTime 24060.4 s = 6.6834 h = 401.01 min ; SLURM 6h41m00s = 401 min
+ratio to one authorized case = 1.4949 ; to window-only case = 2.0127
+attempt3 as share of six-case matrix = 24.92%
+401 min at authorized rate buys 46.49 simulated s = 40.26 periods = 1.49 authorized cases
+CPU: 424.3 user CPU-hours; 64 cores x 6.6834 h = 427.7 core-hours; node-hours = 26.73
+fine-grid equivalent core-hours for one authorized case if run at 64 cores: 286.1 (perfect scaling, not established)
+if scheduled at 192 cores (3x attempt-3 allocation), naive inverse-core scaling of a 64-core wall clock: /3
+
+run of record mean dt = 2.2e-03 s ; max Co 0.90 ; mean Co 0.47
+steps per simulated second at run of record = 454.5 ; at delivered fixed dt 0.01 s = 100 (ratio 4.545)
+delivered fixed deltaT 0.01 s => Co scales x4.545: max Co 4.09, mean Co 2.14 vs cap 0.9
+margin to cap at mean: cap/mean = 1.91x ; headroom 47.8%
+maxDeltaT ceiling 0.0100 s is 4.55x the measured mean dt -> ceiling not active; Courant binds
+delivered endTime 2000 (s) at 8.6250 min/s = 17250 min = 287.50 h per case; x6 = 12.0 days
+delivered writeInterval: writeControl timeStep 100 x dt 0.01 s = 1.00 s between writes = 0.87 periods/sample -> 1.155 samples per period (needs 25)
+Delivered block writes: 2000/0.01/100 = 0 write steps
+
+Fr(5 m/s) = 5/sqrt(9.81*3.0 m) = 0.9217
+Fr(8 m/s) = 8/sqrt(9.81*3.0 m) = 1.4747
+Fr(12 m/s) = 12/sqrt(9.81*3.0 m) = 2.2120
+plateau band 3.24e-04 to 7.83e-04 vs loosened tol 1e-4 -> 3.24x to 7.83x ; vs original 1e-5 -> 32.4x to 78.3x
+cells: production 11,214,862 vs study fine 11,196,000 -> +18862 = +0.168%
+meshing 3 h 12 m 12 s = 3.2033 h at 32 cores = 102.5 core-hours (excluded from solver wall clock)
+queue-wait variant (Ellsworth: roughly doubles) -> per authorized case 536.5 min elapsed = 8 h 56 m

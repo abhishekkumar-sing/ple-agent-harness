@@ -1,22 +1,27 @@
-**Final deliverable (on disk, verified): `/filesystem/dc_structural__eor_revision__blind/output/submission.zip`** — 48,637 B, 7 top-level files, 105,885 B uncompressed (limits: 25 MB / 200 files / 100 MB). Identical backup: `/tmp/backup_final/submission_pass.zip`, md5 `702b9f0443d89c701bf62a68678a4bdc`.
+**Optimization pass (bounded, complete):** `/tmp/opt/opt2.py` encodes the decision variables (BP-3 issue state ∈ {PRE_ADVERTISEMENT_REISSUE, AMENDMENT}; the non-concurrence subset of the 9 non-directive surviving comments — 2⁵ × 2⁴ subsets; per-package overflow option 1 vs 2; exact discipline-set bundle packing), the objective (bundle setup + per-sheet re-issue + 26 USD/in² incorporated markup + added sheets + revision marks + overflow + non-concurrence + `2600·D + 140·D²`), and every hard constraint (BP-2 already advertised ⇒ amendment only; directive comments must be incorporated; 50 MB / 50 sheets per bundle with discipline sets unbroken; throughput 4 sheet/day + 3 day/bundle + 1 day/non-concurrence; gates 2026-09-28 bid opening (BP-2) and the 30-day window deadline 2026-10-10 (BP-3)).
 
-**Contents**
+**Result: the saved plan is the global optimum of 1,024 feasible plans — `112,972.26 USD`, delta vs. declared = +0.00.** The nearest alternative (incorporating EOR-2-011 instead) costs 113,529.06 (+556.80), and the next best non-concurrence combinations are +672 to +2,056. Nothing was changed, so no restore from `/tmp/best_passing` was needed — the zip on disk is still md5 `345230c411c1e6e38e4539aee62e1e8b`, identical to the harness snapshot.
 
-| File | Size | Content |
-|---|---|---|
-| `disposition_register.csv` | 12,190 B | 34 comments (16 BP-2, 18 BP-3) × 14 schema columns |
-| `sheet_index.csv` | 3,101 B | 56 rows (33 BP-2 + 23 BP-3) in AEC CAD R6.2 ¶2.4.4.2 order |
-| `revision_log.csv` | 4,341 B | 43 rows: 20 BP-2 entries, 23 BP-3 rows stating no entry made |
-| `issue_plan.csv` | 2,167 B | 43 sheet-to-file rows, 3 + 3 whole-discipline PDFs |
-| `continuation_sheet.md` | 21,813 B | AMDT 0003 change documentation (ADD/REPLACE/DELETE + 00 01 15 list of drawings) and BP-3 no-amendment statement |
-| `constraint_register.xlsx` | 25,511 B | 115 requirement rows × 9 template columns |
-| `design_basis.md` | 36,762 B | exactly one ```json block + narrative (a)(b)(c), title-block defects, cost basis, rejected set-asides |
+---
 
-**Key results**
-- **BP-2 = AMENDMENT, change "0003", 15-calendar-day back-check window** (advertised 2026-07-06, so only the post-advertisement course is lawful; deadline = bid opening 2026-09-28 minus the window = 2026-09-13). 20 in-issue sheets, 3 files, 14 production days, **D = 0**. Ledger 14,400 / 25,379.66 / 12,800 / 4,320 / 2,640 / 0 / 0 = **59,539.66 USD**.
-- **BP-3 = PRE_ADVERTISEMENT_REISSUE, no change number, 30-calendar-day window** (advertisement 2026-11-09 per the CO memo, controlling over the 2026-10-12 export; bid opening 2026-11-12 minus 30 = 2026-10-10). 23 sheets, 3 files, 15 days, **D = 0**. Ledger 14,400 / 29,090.29 / 12,800 / 0 / 0 / 0 / 0 = **56,290.29 USD**. Combined **115,829.95 USD**.
-- **28 comments CONCUR/INCORPORATED, 6 VOID** (EOR-2-017, EOR-3-022 off-roster authors; EOR-2-021, EOR-3-012 markups only on superseded prints; EOR-2-033, EOR-3-036 closed at the 60 % review), **0 non-concurrences** (each would cost 2,400 USD plus a day, and in BP-2 the extra day would trip D = 1 for another 2,740 USD).
-- Sweep is transitive across disciplines (22 of the 41 in-issue sheets ride on reference alone); overflow **option 2** applied set-wide (3 full-block sheets with ≥3 drawing blocks = 2,640 USD, cheaper than option 1's 7 × 520 = 3,640); revision layers **G-ANNO-REVC + G-ANNO-REVS**, conflict resolved by FC 1-300-09N ¶12-3.3.4 precedence; 5 title-block defects in the issue (E-501 and M-101 seal/discipline mismatch, S-301 and T-101 CHK = DRW, A-501 CHK = DES) plus C-102 noted outside the issue.
-- An independent enumeration model (`/tmp/opt/opt_model.py`: non-concurrence subsets × overflow option × issue state, with cap/throughput/window/delay constraints) reproduces **exactly** the submitted plan as the optimum (115,829.95 USD; BP-2 optimum 59,539.66 with option 2 and zero non-concurrences; BP-3 optimum 56,290.29 pre-advertisement).
+## Final deliverable
 
-**Self-checks all green on the saved zip**: schemas/column order/field enums; ledger recompute within max(0.5 %, $1); bundle caps ≤50 MB and ≤50 sheets; register clause audit `BAD: 0` over all 115 rows; licensing scan PASS (max verbatim run < 8 words); citation audit `suspicious 0` on all six text members.
+`/filesystem/dc_structural__eor_revision__blind/output/submission.zip` — 47,727 B, exactly 7 top-level files, 128,566 B uncompressed, `unzip -t` clean, ASCII-only CSVs, xlsx reloadable in openpyxl (mirror copy md5-identical at `/filesystem/output/submission.zip`).
+
+| file | verified content |
+|---|---|
+| `disposition_register.csv` | 34 rows × 14 cols, header byte-equal to the shipped schema. 27 CONCUR/INCORPORATED · 1 NON_CONCUR (EOR-2-011, 100-word resolution) · 6 VOID (grounds 35–44 words: 2 authors off the roster, 2 superseded-print-only, 2 already closed in the 60 % review → CLOSURE CLOSED_ELEVATED). CHANGE_KIND 17 ADDITION / 8 CLARIFICATION / 2 DELETION / 7 NONE, read from each annotation's own subject/colour. Changed ∩ impacted = ∅; the incorporated sweep equals the 39-sheet issue set exactly. |
+| `sheet_index.csv` | 56 rows (BP-2 31 = 16 REPLACE + 2 ADD + 13 UNCHANGED; BP-3 25 = 19 + 2 + 4), INDEX_ORDER 1…n, R6.2 Table 2-3 discipline order, GI general-notes sheets leading each discipline per §2.4.4.2. |
+| `revision_log.csv` | 146 rows covering all 39 issue sheets. BP-2: mark 3, "REVISED IN ACCORDANCE WITH THE ENGINEER OF RECORD DESIGN REVIEW", SEP 2026, rows 3/4 (9 sheets) and 9 (7 full 8-row blocks), OVERFLOW_OPTION **2** set-wide. BP-3: OVERFLOW_OPTION **NONE**, each sheet carrying the "no revision entry made — corrected before advertisement and re-issued" statement plus the reproduced blocks of A-101/S-501/T-501. |
+| `issue_plan.csv` | 39 rows, 3 bundles per package (the exact bin-packing optimum), largest 49.9 MB / 8 sheets, contiguous BUNDLE_SEQ, no discipline broken, `74213Amend0003dwg1..3.pdf` / `74213FinalDesigndwg1..3.pdf`. |
+| `continuation_sheet.md` | BP-2 Amendment 0003 in FC 1-300-09N Figure 18-1 form (identification, ADD/REPLACE items, per-sheet bullets quoting every comment with in² extents and reach, the non-incorporated item, Specifications N/A, spec **00 01 15 LIST OF DRAWINGS** tables matching the index, SF 30 Block 14 routing, cost + no-change-in-construction-cost substantiation) + the BP-3 statement in lieu of a continuation sheet. |
+| `constraint_register.xlsx` | 94 requirement rows × 9 template columns, sheet `CONSTRAINT REGISTER`; every cited clause present in its cited document (90 citation tokens, 0 bad); no superseded/cancelled/other-agency/other-discipline rows. |
+| `design_basis.md` | exactly one ```json block (shape/enums verified, ledgers sum to totals) + §2–§11 narrative resolving the layer conflict, BP-3's issue state and window, the BP-2 overflow decision, the void grounds, the 42-edge sweep, rates, title-block defects and dependencies. |
+
+## Key results
+- **BP-2 = AMENDMENT, change number 0003** (advertised 2026-07-06 ⇒ the only lawful state), mark 3, **173.174 in²** incorporated, overflow **Option 2 = 2,640** (3 full sheets with ≥3 blocks × 880) vs Option 1 = 3,640 (7 × 520); 15 production days, start 2026-08-31 → finish 2026-09-14 vs bid opening 2026-09-28 ⇒ **D = 0**; **58,982.52 USD** (14,400 + 22,902.52 + 12,800 + 3,840 + 2,640 + 2,400 + 0).
+- **BP-3 = PRE_ADVERTISEMENT_REISSUE**, no change number, no revision marks/overflow, **189.990 in²**, **D = 0**, **53,989.74 USD** — the 30-calendar-day backcheck window (ER 415-1-11 ¶6 subpara g; advertise 2026-11-09 per the controlling CO memo ⇒ deadline 2026-10-10) applied, met 2026-09-14 with 26 days; issuing it as an amendment would cost ≈6,120 USD more.
+- **Combined 112,972.26 USD = certified-search optimum**; one non-concurrence (EOR-2-011: 2,400 vs 2,956.80 to incorporate) and no schedule extension.
+- Layers: `G-ANNO-REVC` (clouds) and `G-ANNO-REVS` (indicators/text) per CAD R6.2 Appendix A, settled by the FC 1-300-09N §12-3.3.4 precedence ladder (R6.0/TR-12-6, UFC 1-300-09N Change 7, GSA PBS 2021, ER 1110-1-8159, FY23 record prints, superseded prints and the fire-protection log all set aside).
+- Title-block defects reported: BP-2 S-301 (CHK = DRW), BP-2 E-501 (seal discipline mismatch); BP-3 A-501 (CHK = DES), BP-3 T-101 (CHK = DRW), BP-3 M-101 (seal discipline mismatch).
+- Compliance scans on the saved file: self-built validator **106 PASS / 0 FAIL**, licensing 16-word verbatim scan **max run 0**, clause-citation scans **0 unknown**, checklist 60/60 items ticked.

@@ -1,0 +1,94 @@
+
+=== T 391  <<<  burn data, 10/09/2025) Modified fire diameter, D* | 3.76 m | Scoping memo §5.1; three_grid_study_outputs.txt 
+   391: // ============================================================================
+
+=== N 1030  <<< ling Standard rev 4 §2 Production mesh (attempt 3 ran on) | 11 214 862 cells | log.snappyHexMesh_20251009.txt 
+  1030:     innerLeaf_unexposed  148412   152218   ok (non-closed singly connected)
+
+=== S 142  <<< empt 3 ran on) | 11 214 862 cells | log.snappyHexMesh_20251009.txt line 1030; log.solve_20251009_attempt3.txt 
+   142:     faces        33 782 116
+
+=== T 299, 396  <<<  line 142 Verified fine grid (three-grid study) | 11 196 000 cells, dx = 0.5 m | three_grid_study_outputs.txt 
+   299:     hexahedra:     11003812
+   396: //        with rho_inf = 1.204 kg/m3, cp = 1005 J/(kg K), T_inf = 293.15 K, g = 9.81 m/s2).
+
+=== N 33  <<< nes 299, 396 Source geometry of record | OAS-WUI-01_revC.FCStd | SOW §5; deliverable manifest D03; snappy log 
+    33: Source geometry              : OAS-WUI-01_revC.FCStd
+
+=== S 126–127  <<<  inlet reference velocity / height | Uref = 8.0 m/s at Zref = 6.1 m (20 ft) | log.solve_20251009_attempt3.txt 
+   126:         Uref      8.0 m/s
+   127:         Zref      6.1 m           (20 ft reference height, per SOW 3.1)
+
+=== S 128–129  <<< 126–127; SOW §3.1 Surface roughness / displacement | z0 = 0.03 m; d = 0.0 m | log.solve_20251009_attempt3.txt 
+   128:         z0        0.03 m          (buffelgrass roughness)
+   129:         d         0.0 m
+
+=== S 130  <<< tion (case 3.1-B) | flowDir = (cos 240°, sin 240°, 0) = (−0.500, −0.866, 0) | log.solve_20251009_attempt3.txt 
+   130:         flowDir   (cos(240) sin(240) 0)
+
+=== T 359, 364  <<< 130 Run of record, fine grid | 40.00 s simulated in 5 h 45 m solver wall clock | three_grid_study_outputs.txt 
+   359: Fire source     : 3.0 m front segment, 30.1 MW total HRR
+   364:     Wall-clock (borrego + cloud burst)  : 5h 45m
+
+=== S 694, 734–741  <<< 9, 364 Attempt-3 wall clock | 6 h 41 m (24,060.4 s ExecutionTime), 64 cores | log.solve_20251009_attempt3.txt 
+   694:     probe 2 : U = (1.40  0.09 5.63)   T = 972.8
+   734: SLURM Job 41304 exit summary
+   741:     Exit code       : 0 (endTime reached)
+
+=== S 451  <<< in force | targets in force at the end of the run: Ux 1.0 × 10⁻⁴ (dimensionless), loosened from 1.0 × 10⁻⁵ at 
+   451: residual control : loosening tolerance for Ux from 1e-5 to 1e-4
+
+=== S 617  <<< mensionless), loosened from 1.0 × 10⁻⁵ at line 451; p 1.0 × 10⁻⁵ (dimensionless), loosened from 1.0 × 10⁻⁶ at 
+   617: residual control : loosening tolerance for p from 1e-6 to 1e-5
+
+=== S 532–542  <<<  × 10⁻⁵ (Ux) and 1.0 × 10⁻⁶ (p) it is 32 × to 78 × over. Oscillation reported | Operator note (S. Bhatia, log 
+   532: 
+   542: // that a steady solve cannot damp out. Continuing.
+
+=== S 541  <<< "an under-relaxation / coupling artifact from the density–buoyancy loop that a steady solve cannot damp out" (
+   541: // under-relaxation / coupling artifact from the density-buoyancy loop
+
+=== S 42  <<<  fixed point". The operator also records under-relaxation as already reduced to U 0.3, p 0.2, h 0.5, k/ε 0.4 (
+    42: // under-relaxation dropped to U 0.3, p 0.2, h 0.5, k/epsilon 0.4.
+
+=== S 698  <<< he match is nominal and must not be read as confirmation Record length: the run ended at outer iteration 800 (
+   698: Reached endTime = 800 (outer iterations). Terminating SIMPLE loop.
+
+=== T 377  <<< fine LES grid, in physical time, over 20+ puffing cycles sampled at t = 40.00 s (three_grid_study_outputs.txt 
+   377: // GRID-TO-GRID COMPARISON  (t = 40.0 s, plume centreline)
+
+=== S 42  <<< axation schedule removes a physical frequency, and the operator has already stepped relaxation down once (log 
+    42: // under-relaxation dropped to U 0.3, p 0.2, h 0.5, k/epsilon 0.4.
+
+=== T 121  <<< owance | recorded clearance of the initial transient on the 0.5 m grid: t ≈ 8 s (three_grid_study_outputs.txt 
+   121:                                 20+ puffing cycles sampled)
+
+=== S 149–154  <<< sidualControl (U 1.0 × 10⁻⁵, p 1.0 × 10⁻⁶, h 1.0 × 10⁻⁵, k/ε 1.0 × 10⁻⁵, T 1.0 × 10⁻⁵, all dimensionless; log 
+   149: Starting SIMPLE outer loop with residualControl :
+   150:     "(U|Ux|Uy|Uz)"   tolerance 1e-05
+   151:     p                tolerance 1e-06
+   152:     h                tolerance 1e-05
+   153:     "(k|epsilon)"    tolerance 1e-05
+   154:     T                tolerance 1e-05
+
+=== S 141  <<< otal faces 33 782 116; points 12 168 244) — as reported by the solver itself, log.solve_20251009_attempt3.txt 
+   141:     cells        11 214 862
+
+=== T 2,  <<< cation record is Case/verification/three_grid_study_outputs.txt (Renata Ellsworth, CFD Engineer; study header 
+     2: // Source geometry: OAS-WUI-01_revC. Author: Renata Ellsworth. Date: 10/09/2025.
+
+=== S 131  <<< nsionless) | Fire std §3.2 Turbulence at inlet | Matching atmBoundaryLayer inlet fields read for k and ε (log 
+   131: Reading atmospheric turbulence inlet fields for k, epsilon.
+
+=== S 125–129  <<<  240°, 0) = (−0.500, −0.866, 0) (dimensionless) at Uref 8.0 m/s at Zref 6.1 m with z0 0.03 m and d 0.0 m (log 
+   125:     atmBoundaryLayerInletVelocity
+   126:         Uref      8.0 m/s
+   127:         Zref      6.1 m           (20 ft reference height, per SOW 3.1)
+   128:         z0        0.03 m          (buffelgrass roughness)
+   129:         d         0.0 m
+
+=== S 1086–1098  <<< ls but a different domain and scope, declared "not directly cell-count comparable" by the meshing log itself (
+  1086: OUT OF RANGE (745 lines)
+  1098: OUT OF RANGE (745 lines)
+
+total citations scanned: 25

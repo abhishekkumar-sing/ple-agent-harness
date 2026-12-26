@@ -77,11 +77,11 @@ BLOCKING_DEFECTS
 | witness: <script and its output line, or the quoted clause and the deliverable text>
 2. ...
 Report at most 8 blocking defects, most consequential first.
-- Write the item list and the marker in your reply itself; a report saved only to a file is not read as your \
-verdict."""
+- Write the item list and the marker in your reply itself: this is mandatory. A report saved only to a file is \
+recovered on a best-effort basis at most and may be lost."""
 
-# E5.5: Dec 14 spillway and foundation audits passed items that only checked a file or section existed, while the
-# task's named worksheets, checklist and key standard went unchecked; formatted into SYSTEM and LIST_NOW
+# E5.5: audits passed items that only checked a file or section existed, while the task's named worksheets,
+# checklist and key standard went unchecked; formatted into SYSTEM and LIST_NOW
 CRITERIA = (
     "  Each item must test substantive correctness: that a deliverable uses and agrees with a source, not that a"
     " file, section or heading exists. Every source the task text names as one to use or address (a checklist,"
@@ -164,7 +164,7 @@ def plain(line: str) -> str:
   return re.sub(r"^[\s#>|•-]+", "", re.sub(r"[*`]", "", line)).rstrip(" |")
 
 
-ENTRY = re.compile(r"(?:\d+\.\s|ITEM\s)")
+ENTRY = re.compile(r"(?:\d+[.)]\s|ITEM\s*\d)")  # E5.5.1: "1)" and "ITEM1" too
 # an ITEM line with its status, read through `plain`
 STATUS = re.compile(r"ITEM\s*\d+\s*(?:\||—|–|-|:)\s*(VERIFIED|BLOCKING_DEFECT|UNCHECKED)\b")
 
@@ -188,7 +188,7 @@ def checked(entry: str) -> bool:
   """E4.2.1: a numbered or ITEM line whose status is VERIFIED or UNCHECKED, which is not a defect."""
   first = plain(entry.splitlines()[0])
   return "BLOCKING_DEFECT" not in first and bool(
-      re.match(r"(?:\d+\.|ITEM\s*\d+)[^\n]{0,160}?(?:\||—|–|-|:)\s*(VERIFIED|UNCHECKED)\b", first))
+      re.match(r"(?:\d+[.)]|ITEM\s*\d+)[^\n]{0,160}?(?:\||—|–|-|:)\s*(VERIFIED|UNCHECKED)\b", first))
 
 
 def items(text: str) -> dict[str, int]:
@@ -226,11 +226,14 @@ def parse(text: str) -> tuple[str, str]:
   """
   markers = list(MARKER.finditer(text))
   last = markers[-1] if markers else None
-  if last and last.group(1) == "BLOCKING_DEFECTS":
-    body = ((last.group(2) or "") + text[last.end():]).strip()
-    return ("defects", body) if body else ("none", "")
   items = defect_items(text) or [
       line.strip() for line in text.splitlines() if re.search(r"\|\s*BLOCKING_DEFECT\s*\|", line)]
+  if last and last.group(1) == "BLOCKING_DEFECTS":
+    body = ((last.group(2) or "") + text[last.end():]).strip()
+    # E5.5.1: ITEM lines marked BLOCKING_DEFECT join the marker's entries, so an empty marker never drops them
+    shown = {plain(line) for line in body.splitlines()}
+    body = "\n".join([body] * bool(body) + [i for i in items if i.splitlines()[0] not in shown])
+    return ("defects", body) if body else ("none", "")
   if items:  # E4.1: item lines marked BLOCKING_DEFECT block even under a stray AUDIT_PASS
     return "defects", "\n".join(items)
   if last and last.group(1) == "AUDIT_PASS":
